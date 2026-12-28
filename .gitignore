@@ -1,0 +1,19 @@
+# Secrets & local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python (live API test scripts)
+__pycache__/
+*.py[cod]
+
+# Android / Gradle (project saat bootstrap dibuat)
+.gradle/
+build/
+app/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/

@@ -1,0 +1,19 @@
+== /healthz /readyz /v1/models
+ok
+{"object":"list","data":[{"id":"pinned","object":"model","created":0,"owned_by":"orkestra"}]}
+== POST /v1/chat/completions (JSON)
+usage: {'prompt_tokens': 8, 'completion_tokens': 8, 'total_tokens': 16}
+== POST /v1/chat/completions (SSE, include_usage)
+elapsed_ms=35
+SSE frames: 5 U+FFFD: 0
+== POST /v1/responses + cancel
+{"id":"resp_6b31f49d_1","object":"response","created_at":1798435997,"status":"completed","model":"pinned","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"<unk> system"}]}],"usage":{"prompt_tokens":8,"completion_tokens":8,"total_tokens":16}}
+== metrics / RSS
+requests 2
+auth_rejections 0
+cancellations 0
+prompt_tokens 24
+completion_tokens 24
+ttft_ms_sum 0
+server_vm_rss_kib=36272
+EVAL PASS

@@ -1,0 +1,571 @@
+# ROADMAP — Aplikasi Android Native Klien Orkestra
+
+> Status: **Dokumen analisa & roadmap — BELUM ada kode yang dibangun**
+> Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-28 (lihat §2.5) · Keputusan terkunci: D10 (CLI-only), D11 (SDK 33)
+> Sinkronisasi server: HEAD repo server `ae3b2648d3e171f3d89c4f71dda6c7b43d289dd8` (2026-12-28) — kontrak `docs/01` terverifikasi cocok dengan kode; dokumen konteks server yang dibutuhkan sudah disalin ke `docs/architecture/` dan `docs/harness/` di workspace ini (lihat §2.5)
+> Sumber analisa: `docs/00-preparation-architecture.md`, `docs/01-api-contract.md`, `docs/02-room-and-state-design.md`, `docs/03-external-project-roadmap.md`, `docs/04-tech-stack.md`, `docs/README.md`
+> Prinsip: dokumen ini adalah *rencana kerja bertahap*. Tidak ada proyek Gradle/Kotlin yang dibuat pada tahap ini.
+
+---
+
+## 1. Ringkasan Eksekutif
+
+Proyek ini adalah pembangunan **aplikasi Android native Kotlin** sebagai klien penuh server
+**orkestra** (AI LLM API Provider, Rust + Candle, kompatibel OpenAI) di **repository terpisah**
+di luar repository server. Server **tidak diubah** pada roadmap ini.
+
+Keputusan arsitektur yang sudah matang di dokumen persiapan:
+
+- Kotlin + Jetpack Compose + Material 3, navigasi Navigation Compose.
+- MVVM + Clean Architecture + UDF (`UiState`/`UiAction`/`UiEffect`), modular
+  `app` + `core:*` + `feature:*`, dependensi `presentation → domain ← data`.
+- DI **Koin** (bukan Hilt), database lokal **Room** (local-first), jaringan
+  **Retrofit + OkHttp + SSE (`okhttp-sse` atau parser manual — keputusan D4)** +
+  `kotlinx.serialization`.
+- Kredensial hanya di **Android Keystore** (AES-GCM); tidak pernah di Room/log/backup.
+- `minSdk 26`, `compileSdk`/`targetSdk` **33** (keputusan D11, keterbatasan resource host);
+  semua versi library dipin di `gradle/libs.versions.toml`.
+
+Roadmap dibagi menjadi **Fase 0–7 (P0–P7)**. Setiap fase punya *gerbang selesai (Definition of
+Done)*. Fase berikutnya tidak dimulai sebelum gerbang fase sebelumnya hijau di CI — kecuali
+pekerjaan yang dinyatakan eksplisit paralel di Fase 6.
+
+---
+
+## 2. Hasil Analisa Mendalam
+
+### 2.1 Yang sudah kuat (jangan diganggu, tinggal dieksekusi)
+
+| Aspek | Bukti di dokumen | Implikasi roadmap |
+|---|---|---|
+| Kontrak API diturunkan dari kode server aktual | `01` §1–§10: 12 endpoint, error envelope, SSE, kuota, 25 celah kontrak (§8) | Fondasi P1 (test kontrak) sudah punya acuan; risiko salah tafsir endpoint rendah |
+| Batasan server dipetakan ke keputusan desain | `00` §3: bind loopback, dua profil (`pinned`/`pinned-embed`), kuota 60 req/mnt, body 256 KiB, timeout 120 s | Tidak ada asumsi "server bisa diakses LAN" — konektivitas dirancang sejak awal (§6 `00`) |
+| Skema data lengkap v1 | `02` §3: 12 tabel (`server_profiles` … `completion_runs`), FK, indeks, retensi, migrasi | P2 tinggal implementasi + test, bukan desain ulang |
+| Arsitektur streaming terpusat | `00` §5.4 + `02` §5.2: `GenerationCoordinator` application-scoped, throttle Room 150–250 ms, recovery `INTERRUPTED` | Menghindari kelas bug lifecycle paling umum (rotasi/process death saat stream) |
+| Keamanan dirancang, bukan ditambahkan belakangan | `00` §8, `02` §7: Keystore+AAD, `allowBackup=false`, `FLAG_SECURE`, redaksi log, release HTTPS-only | Audit keamanan masuk gerbang P7, bukan opsional |
+| Traceability fitur↔endpoint↔test | `03` §4–§5: matriks fitur, katalog fixture MockWebServer per kelompok | Setiap fase bisa diverifikasi objektif |
+
+### 2.2 Temuan kritis — perilaku server yang membentuk roadmap
+
+Ini bukan kekurangan dokumen; ini **fakta kontrak** (`01` §8) yang menentukan urutan & fokus
+pengujian tiap fase:
+
+1. **Error validasi streaming datang setelah HTTP 200** sebagai `event: error` SSE
+   (`01` §6.5). → Parser SSE adalah komponen prioritas tertinggi di P1; UI tidak boleh
+   menganggap HTTP 200 = sukses.
+2. **`413` dan `408` bukan envelope JSON** (`01` §4). → Error mapper wajib fallback berbasis
+   status; diuji eksplisit di P1.
+3. **Responses API: `id` baru muncul di event pertama**, dan menutup SSE **tidak** membatalkan
+   task server — wajib `POST /v1/responses/{id}/cancel` (`01` §6.8). → Logika Stop Responses
+   berbeda dari chat; masuk P6 dengan skenario uji khusus.
+4. **Tool calling hanya hidup di streaming** dengan `tool_choice=required`/`function`;
+   mode `auto` tidak memancarkan `tool_calls`, respons JSON tidak punya field itu
+   (`01` §6.5). → UI tool calling (P5) khusus SSE; ekspektasi pengguna harus dikelola di UI.
+5. **`messages` menolak field `tool_calls`** pada pesan assistant (`deny_unknown_fields`).
+   → Penyusunan ulang riwayat (`02` §5.4) adalah titik rawan; diverifikasi dengan *body capture*
+   MockWebServer di P5.
+6. **Setiap request ber-scope memakan kuota request** (60/menit), termasuk `GET /v1/models`
+   dan `GET /v1/responses/{id}` (`01` §3). → Cache model di Room, tanpa polling agresif;
+   refresh manual/≥5 menit.
+7. **`usage` bisa `null`/tidak terkirim** (Responses gagal, streaming tanpa usage, cancel).
+   → Aturan keras: jangan tampilkan `0` sebagai usage final (`02` §3.8).
+8. **Dua proses server terpisah** (chat 3000 / embed 3001, model berbeda). → `ServerProfile`
+   menyimpan dua base URL sejak P2/P3; fitur embeddings nonaktif bila URL embed kosong.
+9. **Bind loopback-only** → emulator `10.0.2.2`, `adb reverse`, atau tunnel; dilarang
+   melonggarkan bind ke `0.0.0.0` (`00` §6). → Prosedur koneksi masuk DoD P3 dan P6–P7.
+10. **Store Responses in-memory TTL 1 jam**; restart server menghapusnya (`01` §6.8).
+    → Room adalah cermin lokal; status `EXPIRED` lokal setelah 404/TTL.
+
+### 2.3 Celah, risiko, dan hal yang belum terverifikasi di workspace ini
+
+| # | Temuan | Dampak | Penanganan di roadmap |
+|---|---|---|---|
+| G1 | **Teratasi 2026-12-28**: seluruh dokumen konteks yang dirujuk `docs/00–04` (ADR-0002, `01-design.md`, `00-host-profile.md`, harness `00–04` beserta output teksnya) **sudah disalin ke workspace ini** di `docs/architecture/` dan `docs/harness/`; `docs/` kini mandiri tanpa rujukan path ke direktori proyek server | Tidak ada lagi dependensi file keluar workspace; salinan adalah snapshot SHA `ae3b2648…` dan bisa basi bila server berubah | Fase 1: gerbang *contract sync* memperbarui salinan bila dokumen server berubah |
+| G2 | **Teratasi 2026-12-28**: kode server diperiksa langsung; SHA acuan `ae3b2648d3e171f3d89c4f71dda6c7b43d289dd8`. Item kunci (12 route, DTO, error mapping, konstanta batas) **cocok** dengan `01`/`02` — tanpa perbedaan material; catatan endpoint ada di `docs/01`, entitas di `docs/02` | Risiko kontrak basi tertutup *pada SHA ini*; risiko berulang hanya bila server berubah lagi | Fase 1: gerbang *contract sync* — catat SHA baru + perbarui `docs/01`/`docs/02` dan fixture setiap kali server berubah (`03` §6) |
+| G3 | ~~Lingkungan build belum terverifikasi~~ **Teratasi 2026-12-28**: JDK 17.0.21.1, SDK 33, `adb`/emulator/AVD API 33, Git, Rust, WSL2 terverifikasi di host (detail di audit Fase 0). Yang tersisa hanya akses/build server uji (G9) | Risiko terhambat di langkah pertama **hilang**; sisa risiko bergeser ke versi kompatibel-SDK 33 (D11) | Tidak ada tindakan lingkungan; matriks versi (D2) dipilih dalam batas SDK 33 pada Fase 0 |
+| G4 | Keputusan bootstrap belum final: pasangan versi AGP↔Kotlin↔Compose Compiler↔KSP↔Room, library Markdown, pilihan `okhttp-sse` vs parser SSE manual, Tink opsional (`04` §1, §5; `00` §10) | Salah pilih = rework di P1/P5 | Fase 0 menetapkan matriks versi + ADR singkat di repo Android; default aman sudah direkomendasikan dokumen |
+| G5 | `applicationId` baru diusulkan `id.otodidak.android` (`03` §1), belum diputuskan final | Sulit diubah setelah rilis | Keputusan Fase 0, dikunci sebelum P0 selesai |
+| G6 | Parameter server bersifat konfigurasi (context window default 1024, tapi fixture uji 128 — `01` §6.5, `03` §8.1) | Validasi lokal klien bisa salah bila hardcode | Hint per-profil di `server_profiles` (`02` §3.1); selalu tangani `400 param=prompt` dari server |
+| G7 | Estimasi tokenisasi embeddings server berbeda dari tokenizer LLM (`01` §6.7) | Budget lokal hanya estimasi konservatif | P6: tampilkan peringatan + tangani 400 server sebagai jalur normal |
+| G8 | `/metrics` publik tanpa auth (`01` §5) | Kebocoran info bila terekspos | Hanya developer mode; tidak default di release (P6/P7) |
+| G9 | Server nyata **belum dibangun/dijalankan** dari workspace ini (late 2026-12-28: prasyarat host-nya ada — WSL2 archlinux Running, Rust 1.100.1, curl — tetapi build `orkestra`, fixture tiny, dan `orkestra-admin` belum pernah dijalankan/dibuktikan di host ini) | Uji end-to-end (P3 DoD, P7) belum dapat dieksekusi sampai server uji berdiri | Prasyarat eksplisit Fase 0; skenario `03` §8 menjadi gerbang P4-smoke (P3) dan P7 |
+
+### 2.4 Keputusan (D10/D11 terkunci; sisanya terbuka dengan default yang direkomendasikan)
+
+| ID | Keputusan | Status & default roadmap | Kapan dikunci | Sumber |
+|---|---|---|---|---|
+| D1 | Application ID & nama paket | Terbuka. Default: `id.otodidak.android` | Fase 0 | `00` §10, `03` §1 |
+| D2 | Matriks versi (AGP/Kotlin/Gradle/JDK/library; SDK terkunci di D11) | Terbuka. Default: stabil terbaru saat bootstrap **dalam batas kompatibel SDK 33**, dipin di version catalog | Fase 0 | `04` §1 |
+| D3 | Renderer Markdown Compose | Terbuka. Default: tanpa JS/WebView; fallback teks polos + code block monospace | Fase 0 (evaluasi), P4 (implementasi) | `04` §2 |
+| D4 | SSE: `okhttp-sse` vs parser manual | Terbuka. Default: uji keduanya di P1 terhadap kontrak `01` §7; catat ADR | P1 | `04` §5 |
+| D5 | Tink AEAD vs Keystore langsung | Terbuka. Default: langsung Android Keystore (v1); Tink hanya bila disetujui | Fase 0/P2 | `04` §4 |
+| D6 | Modul `feature:*` terpisah vs satu modul `:features` awal | Terbuka. Default: boleh satu modul di P3–P4, wajib dipecah sebelum P7; batas layer sejak awal | P0 | `00` §5.2, `03` §2 |
+| D7 | Paging daftar percakapan vs `Flow` list | Terbuka. Default: `Flow` untuk skala kecil; Paging 3 bila riwayat panjang | P4 | `04` §2, §9 |
+| D8 | SQLCipher, foreground service, AppAuth/JWT penuh, export data, pinning | **Ditunda** — pemicu tercatat di §7 roadmap ini | P7 | `03` §10 |
+| D9 | Repository & hosting repo Android (GitHub/GitLab) + CI | Terbuka. Default: dipilih di Fase 0; CI sesuai hosting | Fase 0 | `04` §8 |
+| D10 | IDE/tooling pengembangan | **TERKUNCI** — CLI-only tanpa Android Studio (keputusan pengguna, 2026-12-28): VS Code + Android SDK + AVD/emulator yang sudah ada di host; build/test lewat Gradle wrapper & CLI. Deviasi sadar dari `03` §1 yang mensyaratkan Studio — konsekuensinya Compose Preview tidak dipakai, verifikasi UI lewat emulator | Fase 0 (terkunci) | Keputusan host |
+| D11 | Versi SDK Android | **TERKUNCI** — **compileSdk = targetSdk = 33, minSdk = 26** (keputusan pengguna, 2026-12-28, keterbatasan resource host): memakai platform, build-tools, system-image, dan AVD API 33 yang sudah terpasang; **tidak mengunduh** platform/system-image terbaru. Konsekuensi: pasangan AGP/Kotlin/Compose/Room wajib dipilih yang kompatibel compileSdk 33, dan instrumented test lokal berjalan di emulator API 33 (deviasi sadar dari gerbang P0 "API terbaru" di `03`) | Fase 0 (terkunci) | Keputusan host |
+
+### 2.5 Hasil audit konsistensi — 2026-12-28
+
+Diperiksa menyilang: `docs/00–04` + `docs/README.md` ↔ `ROADMAP.md` ↔ `opencode.jsonc` ↔ kondisi host ter-audit.
+
+**Konsisten (terverifikasi cocok):**
+
+- Angka kontrak sama di semua dokumen: kuota 60 req/mnt · 2.000 token/mnt · 50.000 token/hari,
+  body 256 KiB, timeout 120 s, keep-alive SSE 10 s, TTL Responses 3600 s (`00` §3 ↔ `01` §3/§6).
+- Katalog 12 endpoint (`01` §5) ↔ matriks fitur (`00` §7) ↔ traceability roadmap §5 ↔ fixture (`03` §5).
+- 12 tabel Room (`02` §3) ↔ fase P2 roadmap; fase P0–P7 roadmap ↔ `03` §3 (nama & isi).
+- `opencode.jsonc` memakai key V2 `plugins` + spec superpowers git — cocok OpenCode host v2.6.7
+  dan instruksi resmi superpowers untuk V2.
+
+**Deviasi upstream yang disengaja (isi teknis `docs/` tidak diubah; hanya path rujukan lokal yang disesuaikan):**
+
+| Deviasi | Bunyi upstream | Keputusan roadmap |
+|---|---|---|
+| D10: tanpa Android Studio | `03` §1 mensyaratkan "Android Studio stabil terkini" | CLI-only VS Code (host memang tanpa Studio) |
+| D11: SDK 33 | `00` §10, `03` §1, `04` §1: compile/target "stabil terbaru"; gerbang uji "API terbaru" (`03` P0 & kriteria 15; `04` §7) | compile/target = 33; uji lokal di AVD API 33; minSdk 26 tidak teruji di emulator 26 secara lokal |
+
+**Referensi internal — tereselesaikan 2026-12-28:** path lama `docs/android/…` di `00`/`03`/`README`
+diganti path lokal workspace ini (`docs/00…04`), tautan ADR di `README` menunjuk
+`docs/architecture/adr/0002…` yang sudah disalin, dan rujukan `docs/architecture/…` +
+`docs/harness/…` kini terpenuhi oleh salinan lokal di folder tersebut. Tidak ada lagi
+rujukan path ke direktori proyek server di `docs/` maupun roadmap ini (G1).
+
+**Sinkronisasi server — 2026-12-28 (SHA `ae3b2648…`):** yang diambil hanya
+item penting klien (endpoint, DTO/entitas, error, batas) dari `router.rs`, `handlers/*`,
+`domain/{chat,usage,model,error}.rs`, `config/model.rs`, `middleware.rs`, `sse.rs`,
+`application/{admission,response_store,chat_service}.rs`, dan ADR-0002. Hasil:
+
+- **12 route persis** (`crates/http/src/router.rs:100-121`): healthz, readyz, metrics,
+  chat/completions, completions, embeddings, models, models/{id}, responses,
+  responses/{id}, responses/{id}/cancel, oauth-protected-resource. Scope: chat route =
+  `inference:chat`, models/embed = `models:read` (baris 97–99).
+- **DTO cocok**: `ChatMessage` (deny_unknown_fields; hanya role/content/tool_call_id),
+  `ChatRequestWire` (default temperature/top_p 1.0, max_tokens 256 + alias
+  `max_completion_tokens`, stream_options.include_usage), `CompletionRequest` (+`echo`),
+  `EmbeddingsRequest` (model wajib `pinned-embed` selain itu 404), `ResponsesRequest`
+  (store default true), `Usage{prompt,completion,total}`, `FinishReason`
+  stop/length/tool_calls/cancelled.
+- **Entitas server ↔ Room**: `ResponseRecord` (id, tenant_id, status, model, output_text,
+  usage, created_at, expires_at) ↔ `response_records` di `02` §3.10; `ModelDescriptor`
+  internal punya context_window tetapi HTTP `/v1/models` hanya mengekspos
+  id/object/created=0/owned_by — sesuai `01` §6.4.
+- **Error mapping persis** (`crates/http/src/error.rs`): invalid_value/401/403/404/429/
+  engine_overloaded(Retry-After 5)/model_unavailable/500 + format `x-request-id` "-" bila kosong.
+- **Konstanta cocok**: body 262_144, timeout 120 s, keep-alive SSE 10 s, TTL store 3600 s,
+  kuota 60 / 2_000 / 50_000, context_window 1024, max_tokens 256 & hard cap 512
+  (validasi menolak >512), tools ≤16 & parameters ≤65_536 byte, bind wajib loopback.
+- **Kesimpulan: tidak ditemukan perbedaan material** antara kode server pada SHA ini dan
+  `docs/01`/`docs/02` pada item-item di atas — dokumen kontrak tetap berlaku tanpa perubahan.
+  ADR-0002 (Diterima) menguatkan keputusan yang sama (repo terpisah, modular, Koin, Room,
+  Keystore, dua base URL, `GenerationCoordinator`).
+
+**Tindak lanjut:** `"instructions": ["ROADMAP.md"]` **sudah diterapkan** ke `opencode.jsonc`
+(2026-12-28) agar agent sesi berikutnya otomatis membaca roadmap + keputusan D10/D11 tanpa
+harus menemukan sendiri. Terkait G1: selesai — ADR-0002, dokumen arsitektur, dan harness
+sudah disalin ke `docs/architecture/` dan `docs/harness/`; tidak ada lagi rujukan path ke
+direktori proyek server di workspace ini.
+
+---
+
+## 3. Peta Fase & Ketergantungan
+
+```text
+Fase 0  Persiapan & keputusan bootstrap        (gerbang keputusan)
+   │
+Fase 1  P0 Fondasi & gerbang mutu  ── CI hijau sejak hari pertama
+   │
+Fase 2  P1 Kontrak jaringan & fixture MockWebServer
+   │        (paralel: persiapan skema Room P2 bisa mulai setelah DTO domain stabil)
+Fase 3  P2 Room, DataStore & Keystore
+   │
+Fase 4  P3 Connections, Models & vertical slice pertama   ← app berguna nyata pertama
+   │
+Fase 5  P4 Chat core (riwayat, SSE, Stop, sampling)        ← fitur inti
+   │
+Fase 6  P5 Structured output & tool calling
+   │
+Fase 7  P6 Completions, Responses, Embeddings, Diagnostics  (sub-fiturnya boleh paralel)
+   │
+Fase 8  P7 Hardening, retensi & penerimaan v1               ← rilis lab/v1
+```
+
+Aturan sequencing:
+
+- **Serial wajib:** 0 → 1 → 2 → 3 → 4 → 5. Fondasi, kontrak, data, dan koneksi adalah
+  prasyarat chat; melompati urutan ini menghilangkan nilai gerbang mutu.
+- **Paralel terbatas:** P5 boleh dimulai setelah antarmuka `GenerationCoordinator` + SSE chat
+  stabil (tengah P4), karena ia memakai jalur SSE yang sama. Sub-fitur P6 (completions /
+  responses / embeddings) independen satu sama lain setelah P4.
+- **Tidak ada perubahan server** di fase mana pun. Temuan kontrak baru → perbarui
+  `01-api-contract.md` + fixture terlebih dulu, baru kode klien.
+
+Estimasi kasar (1 developer berpengalaman, termasuk test & review; bukan komitmen jadwal):
+
+| Fase | Ukuran relatif | Indikasi |
+|---|---|---|
+| 0 Persiapan | S | 1–3 hari |
+| 1 P0 Fondasi | S–M | 2–4 hari |
+| 2 P1 Kontrak & SSE | M–L | 1–2 minggu |
+| 3 P2 Data & kredensial | M | 1 minggu |
+| 4 P3 Vertical slice | M | 1 minggu |
+| 5 P4 Chat core | L | 2–3 minggu |
+| 6 P5 Structured output & tools | M | 1 minggu |
+| 7 P6 Sub-fitur | M–L (total) | 2–3 minggu |
+| 8 P7 Hardening & penerimaan | M | 1 minggu |
+
+---
+
+## 4. Rincian Fase
+
+### Fase 0 — Persiapan, Inventarisasi & Keputusan Bootstrap
+
+**Tujuan:** tidak ada pekerjaan kode sampai lingkungan, dokumen rujukan, dan keputusan
+bootstrap tercatat. Mengatasi temuan G1–G9 dan keputusan D1–D11 (D10/D11 sudah terkunci).
+
+**Tugas:**
+
+- [x] Inventarisasi dokumen (G1): ADR-0002, `01-design.md`, `00-host-profile.md`, dan seluruh
+      harness (`00–04` + output teks) **sudah disalin ke workspace ini**
+      (`docs/architecture/`, `docs/harness/`); tidak ada rujukan path ke direktori server.
+- [ ] Tetapkan lokasi & nama repository Android terpisah (di luar repo server) + hosting CI (D9).
+- [x] Periksa lingkungan: JDK 17/21 LTS, Android SDK, AVD/emulator API 33 (per D11),
+      `adb`; catat versi aktual (G3). *Selesai 2026-12-28 — lihat §"Hasil audit
+      host" di bawah. Android Studio **sengaja tidak dipakai** (keputusan D10): pengembangan
+      CLI-only dengan VS Code + SDK + AVD yang sudah terpasang di host. Versi SDK dikunci
+      **33** (keputusan D11, keterbatasan resource host) — bukan kekurangan dan tidak ada
+      unduhan platform terbaru yang direncanakan.*
+- [ ] Pastikan akses server uji: build `orkestra` di WSL/host + fixture tiny
+      (`tiny-random` chat, `tiny-bert` embed) dan CLI `orkestra-admin` (G9; prosedur `03` §8.1).
+- [ ] Kunci keputusan tersisa D1 (applicationId), D2 (matriks versi AGP↔Gradle↔Kotlin↔Compose
+      Compiler↔KSP↔Room↔JDK **dalam batas kompatibel compileSdk 33** — bagian SDK-nya sudah
+      terkunci di D11), D3 (kandidat Markdown), D5 (Keystore langsung), D6 (strategi modul),
+      D9 (repo + hosting CI).
+- [x] Catat commit SHA server acuan kontrak `01`: `ae3b2648d3e171f3d89c4f71dda6c7b43d289dd8`
+      (2026-12-28) — sinkronisasi endpoint/entitas selesai, tanpa perbedaan material (G2, §2.5).
+
+#### Hasil audit host — 2026-12-28 (pencatatan saja, tanpa unduhan/instalasi)
+
+| Komponen | Status | Detail terverifikasi |
+|---|---|---|
+| OS / Shell | ✅ | Windows 11 (build 26300), PowerShell 5.1, disk C bebas ±112,5 GB |
+| JDK | ✅ | Microsoft OpenJDK 17.0.21.1; `javac` 17.0.21.1; `JAVA_HOME` ter-set |
+| Android SDK | ✅ | `%LOCALAPPDATA%\Android\Sdk`; `ANDROID_HOME` & `ANDROID_SDK_ROOT` ter-set; PATH berisi platform-tools, emulator, cmdline-tools |
+| Platform-tools / `adb` | ✅ | 37.0.3 (`adb` 1.0.41) |
+| Emulator | ✅ | 37.3.10; akselerasi WHPX terpasang & usable (hasil `accel-check`: 0); semua lisensi SDK ter-accept |
+| AVD | ✅ Sesuai keputusan D11 | `androbalap_api33` — Pixel 4a, API 33 google_apis x86_64, RAM 2 GB; tidak ada perangkat fisik terpasang (`adb devices` kosong) |
+| Git / curl | ✅ | Git 2.56.1.windows.2; curl 8.23.0 |
+| Rust / Cargo (server orkestra) | ✅ | cargo & rustc 1.100.1 |
+| WSL2 | ✅ | Distro default `archlinux` (WSL 2) sedang Running — lingkungan siap untuk server uji `03` §8.1 |
+| Gradle (global) | ⚪ Tidak terinstal | *Normal* — versi final dipasok Gradle wrapper yang dipin di Fase 1 |
+| Kotlin CLI | ⚪ Tidak terinstal | *Normal* — Kotlin datang dari Gradle plugin, bukan CLI global |
+
+**Keputusan tooling (terkunci, 2026-12-28 — D10):** Android Studio **tidak digunakan**.
+Pengembangan dilakukan CLI-only di VS Code dengan Android SDK, `adb`, dan AVD/emulator yang
+sudah terpasang di host ini; build, test, dan lint dijalankan lewat Gradle wrapper.
+Ini deviasi sadar dari prasyarat `docs/03` §1 — konsekuensi yang diterima: tidak ada
+Compose Preview (verifikasi UI lewat emulator), dan seluruh gerbang mutu berjalan via CLI/CI.
+
+**Keputusan SDK (terkunci, 2026-12-28 — D11):** **compileSdk = targetSdk = 33**,
+`minSdk = 26` tetap. Platform `android-33`, build-tools 33.0.0/34.0.0, system-image
+android-33, dan AVD API 33 yang sudah ada di host dipakai apa adanya — tidak ada unduhan
+platform/system-image terbaru, karena keterbatasan resource host. Konsekuensi yang diterima
+dan wajib dijaga di Fase 0/1: (a) matriks versi AGP/Kotlin/Compose Compiler/KSP/Room harus
+dipilih dari pasangan yang resmi mendukung compileSdk 33 (bukan otomatis "terbaru"), dan
+(b) instrumented test lokal berjalan di emulator API 33 saja — gerbang P0 "API terbaru"
+di `03` disesuaikan menjadi API 33 untuk host ini.
+
+**Catatan bukan-blocker:** `sdkmanager` 22.0 berfungsi tetapi sudah deprecated (Google
+menyarankan Android CLI).
+
+**Gerbang selesai (exit gate):** checklist lingkungan hijau; D10/D11 sudah terkunci di
+roadmap ini dan keputusan tersisa D1/D2/D6/D9 tertulis sebagai ADR singkat di repo Android;
+daftar dokumen hilang (bila ada) tertulis dengan
+pemilik tindak lanjut. *Catatan: ketiadaan Android Studio (D10) dan penggunaan SDK 33
+(D11) bukan kekurangan — keduanya keputusan terkunci; "checklist lingkungan hijau"
+untuk host ini berarti JDK 17 + SDK 33 + AVD API 33 berfungsi sebagaimana ter-audit.*
+
+### Fase 1 — P0: Fondasi & Gerbang Mutu
+
+*Acuan: `03` §2–§3 (P0), `04` §1–§3, §8.*
+
+**Tujuan:** proyek Gradle modular terbuka dan CI berjalan sejak commit pertama — sebelum
+fitur apa pun ditulis.
+
+**Tugas:**
+
+- [ ] Bootstrap repo: Kotlin DSL, version catalog (`gradle/libs.versions.toml`, tanpa
+      wildcard), Gradle wrapper dipin, `.gitignore` (signing, `local.properties`).
+- [ ] Struktur modul `app` + `core:common/model/network/database/datastore/designsystem`
+      + `feature:*` (atau `:features` awal per D6, batas layer tetap wajib).
+- [ ] `MainActivity` Compose kosong + Material 3 theme (designsystem) + Navigation Compose;
+      `startKoin` dengan modul dasar; `DispatcherProvider`, `Clock`, `AppResult`/`AppError`
+      di `core:common`/`core:model`.
+- [ ] Konfigurasi `debug`/`release`: R8 + shrink resources (aturan keep serializer/Retrofit),
+      signing dari `keystore.properties` di luar Git.
+- [ ] Keamanan build sejak awal: `allowBackup=false` + backup/data-extraction rules,
+      `network_security_config.xml` (release cleartext `false`; debug hanya host lokal).
+- [ ] CI: `assembleDebug`, `assembleRelease`, `testDebugUnitTest`, `lintDebug`, `detekt`,
+      `ktlintCheck` pada setiap PR; instrumented terjadwal.
+
+**Gerbang selesai:**
+
+- [ ] Seluruh gerbang CI hijau; app terbuka di emulator API 33 (AVD host per D11; gerbang "API terbaru" `03` disesuaikan).
+- [ ] `checkModules`/`verify()` Koin lulus untuk graf dasar.
+- [ ] Release terverifikasi tidak mengizinkan cleartext; backup rules terpasang.
+
+### Fase 2 — P1: Kontrak Jaringan & Fixture (MockWebServer)
+
+*Acuan: `01` (seluruhnya), `03` §3 (P1) & §5, `04` §5.*
+
+**Tujuan:** seluruh permukaan HTTP diimplementasikan sebagai kontrak yang teruji —
+tanpa UI. Fase penentu keberhasilan; temuan kritis §2.2 no. 1, 2, 6, 7 diatas ditangani di sini.
+
+**Tugas:**
+
+- [ ] DTO `@Serializable` per `01` §10 (hanya subset yang diterima server; `deny_unknown_fields`
+      di sisi server berarti field OpenAI ekstra akan ditolak 400).
+- [ ] Retrofit API: models, chat, completions, embeddings, responses, health
+      (+ placeholder metrics & OAuth metadata).
+- [ ] `OkHttpClient` dasar + turunan timeout JSON (10 s/130 s/130 s) dan SSE
+      (10 s connect / 30 s read / `callTimeout` 0 + watchdog) per `00` §5.6.
+- [ ] `AuthInterceptor` (header-only Bearer; tanpa credential → gagal lokal),
+      `QuotaHeaderInterceptor`, `ErrorMapper` (termasuk fallback non-envelope 408/413),
+      `ApiClientFactory` (cache per profil+baseUrl+kredensial; invalidasi saat berganti).
+- [ ] Parser SSE memenuhi `01` §7: buffer byte mentah → decode setelah baris lengkap,
+      CRLF, keep-alive comment, multi-`data:`, `event: error`, `[DONE]`, EOF tanpa `[DONE]`.
+      Putuskan D4 (`okhttp-sse` vs manual) berdasarkan hasil uji.
+- [ ] Validator JSON Schema strict subset internal (`04` §5) + validasi base URL.
+- [ ] Fixture kontrak di `core/network/src/test/resources/contract/` per katalog `03` §5
+      (models, errors termasuk 413/408, chat SSE termasuk multibyte-split, completions,
+      responses, embeddings float/base64, auth, oauth) — **tanpa key nyata** di fixture.
+
+**Gerbang selesai:**
+
+- [ ] Setiap endpoint: test sukses + minimal satu test error relevan (400/401/403/404/413/429/500/503).
+- [ ] SSE lulus uji split UTF-8 di **setiap** batas byte tanpa `U+FFFD`, CRLF, keep-alive,
+      `event: error` (awal & tengah stream), usage chunk, delta `tool_calls`, EOF tanpa `[DONE]`.
+- [ ] Test keamanan logging: secret/prompt/body tidak muncul di log; header auth benar;
+      key tidak pernah di query; request tanpa credential tidak pernah menembak server.
+
+### Fase 3 — P2: Room, DataStore & Keystore
+
+*Acuan: `02` (seluruhnya), `03` §3 (P2), `04` §4.*
+
+**Tujuan:** lapisan data lokal dan penyimpanan kredensial aman, sebelum UI apa pun.
+
+**Tugas:**
+
+- [ ] `AppDatabase` v1 (`otodidak.db`, `exportSchema = true`, **tanpa**
+      `fallbackToDestructiveMigration`) — 12 tabel, FK, indeks per `02` §3; DAO per `02` §4.
+- [ ] Transaksi kunci: finalisasi pesan + usage + touch percakapan; `replaceAll` models;
+      `markInterruptedForStreaming()` untuk recovery startup.
+- [ ] `SettingsDataStore` (non-rahasia) + `SecureKeyMaterial` + `KeystoreCredentialStore` +
+      `CredentialProvider` (AES-256-GCM, IV 12 byte acak, AAD `credentialId‖profileId`) per `02` §7.
+- [ ] Repository dasar: profile, credential metadata, models cache, quota snapshot, usage.
+- [ ] Modul Koin database/storage/repository.
+
+**Gerbang selesai:**
+
+- [ ] Test DAO: cascade delete, unique `(conversation_id, sequence)`,
+      `markInterruptedForStreaming`, `replaceAll` transaksional, query retensi.
+- [ ] Test instrumented Keystore: roundtrip, AAD salah gagal dekripsi, dan **tidak ada
+      secret di kolom string mana pun** tabel `credentials` (query pembuktian).
+- [ ] `CredentialProvider` mengembalikan secret teredaksi; menolak credential non-`ACTIVE`.
+- [ ] Graph Koin lolos `verify()`; baseline migrasi v1 siap untuk `MigrationTestHelper`.
+
+### Fase 4 — P3: Connections, Models & Vertical Slice Pertama
+
+*Acuan: `00` §7, `03` §3 (P3).*
+
+**Tujuan:** aplikasi dapat dipakai nyata pertama kali: profil + key + daftar model terhubung
+ke **server nyata**, dengan keamanan kredensial penuh.
+
+**Tugas:**
+
+- [ ] Layar Connections: profil (dua base URL, auth mode), tambah key (paste → validasi regex
+      `^llm_(dev|test|live)_[0-9a-f]{8}\.[A-Za-z0-9]{43}$` → uji `GET /v1/models` → simpan
+      Keystore), ganti/hapus key & profil, instruksi `orkestra-admin` (tanpa form admin),
+      "Tes koneksi" (`/healthz`, `/readyz`). Layar input key memakai `FLAG_SECURE`.
+- [ ] Layar Models: cache Room + refresh hemat kuota (manual/≥5 menit), detail, pilih default.
+- [ ] Navigasi utama (Connections, Chat placeholder, Models, Pengaturan) + state loading/error/empty.
+- [ ] Use case: `TestConnectionUseCase`, `LoadModelsUseCase`; repository profil/kredensial.
+
+**Gerbang selesai:**
+
+- [ ] Test VM/UDF: tambah key valid/invalid (200/401/403 MockWebServer), ganti key,
+      hapus profil menghapus entri Keystore.
+- [ ] **Smoke test server nyata**: emulator `10.0.2.2:3000` (dan `adb reverse` untuk perangkat
+      fisik) → health/ready/models tampil; key tetap aman setelah app restart; Logcat bersih
+      dari secret selama alur tambah/uji key.
+
+### Fase 5 — P4: Chat Core (Riwayat, JSON, SSE, Stop, Sampling)
+
+*Acuan: `02` §5.1–5.3 & §5.6, `03` §3 (P4). Fitur inti aplikasi.*
+
+**Tugas:**
+
+- [ ] Layar Chat: daftar percakapan (paging per D7), buat/arsip/hapus, riwayat dari Room,
+      composer, panel sampling per percakapan (temperature, top_p, top_k, max_tokens,
+      repetition_penalty, seed, stop), toggle stream & include_usage.
+- [ ] `GenerationCoordinator` (single application-scoped): satu stream aktif per percakapan;
+      backpressure channel terbatas; persistensi Room throttle 150–250 ms + flush final.
+- [ ] Kirim JSON (`stream=false`) dan SSE (`stream=true`, default); simpan pesan user +
+      placeholder assistant dalam transaksi; finalisasi usage/finish_reason/tool_call.
+- [ ] Stop: chat/completions → batalkan call OkHttp (< 1 s), simpan parsial, usage `NULL` +
+      `usage_partial=1` bila chunk usage belum tiba. **Tanpa auto-retry POST generasi.**
+- [ ] Banner rate-limit (countdown `Retry-After`); `usage_events` & `quota_snapshots` terisi.
+- [ ] Recovery: startup menandai sisa `STREAMING` → `INTERRUPTED`, tanpa resume/retry otomatis.
+
+**Gerbang selesai:**
+
+- [ ] Test integrasi: urutan snapshot CONNECTING→STREAMING→DONE; teks terakumulasi benar;
+      chunk usage `choices: []` diproses; Stop cepat & parsial tersimpan.
+- [ ] Rotasi/navigasi keluar tidak memutus stream; kembali menampilkan hasil final.
+- [ ] Process death → `INTERRUPTED` tanpa request duplikat.
+- [ ] Validasi lokal menolak sebelum request: input kosong, sampling di luar rentang,
+      `stop` >16/>256 byte, estimasi body >256 KiB, prompt melewati hint context window.
+- [ ] Error matrix lengkap terpetakan ke UI (400 per-param, 401 tandai INVALID tanpa retry,
+      403, 408, 413, 429 countdown, 500 generik + request-id, `event: error`, EOF, watchdog).
+- [ ] Test UI Compose: kirim → teks streaming terlihat → Stop → status batal; riwayat awet restart.
+
+### Fase 6 — P5: Structured Output & Tool Calling
+
+*Acuan: `01` §6.5, `02` §5.4, `03` §3 (P5). Boleh mulai setelah SSE chat stabil di P4.*
+
+**Tugas:**
+
+- [ ] Mode output: Text / JSON Object / JSON Schema strict — editor schema + validasi lokal
+      lengkap (additionalProperties, required penuh, tanpa root anyOf/oneOf, ≤5.000 node,
+      kedalaman ≤10, enum ≤1.000; schema ≤64 KiB) per `01` §6.5.
+- [ ] Panel Tools: CRUD `tool_definitions` (enabled ≤16), `tool_choice`
+      (auto/none/required/function), keterangan perilaku aktual server di UI.
+- [ ] `ToolCallDeltaBuilder`: akumulasi argumen per index → validasi JSON akhir →
+      `RECEIVED`/`INVALID`; kartu tool call (nama, argumen pretty, status).
+- [ ] Eksekusi hanya persetujuan pengguna; hasil dikirim sebagai pesan `role=tool` +
+      `tool_call_id`; **riwayat yang dikirim ulang tidak memuat field `tool_calls`**.
+
+**Gerbang selesai:**
+
+- [ ] Test: tools >16 / schema >64 KiB ditolak lokal; serialisasi `tool_choice` benar;
+      delta argumen terpecah (termasuk multibyte & batas ≤16 byte) tergabung valid;
+      argumen invalid + `event: error` → `INVALID` dan tidak dieksekusi.
+- [ ] Body-capture MockWebServer membuktikan request lanjutan bebas field terlarang.
+- [ ] Test UI: editor strict menolak pelanggaran lokal; alur kartu tool → kirim hasil berhasil.
+
+### Fase 7 — P6: Completions, Responses, Embeddings, Diagnostics
+
+*Acuan: `01` §6.6–6.8, `02` §5.5, `03` §3 (P6). Sub-fitur 7a–7d boleh paralel.*
+
+**7a. Completions playground** — prompt string/array (join `\n`), sampling, SSE tanpa usage,
+`echo` ditolak lokal dengan penjelasan; riwayat opt-in `completion_runs`.
+*Gate:* test JSON/SSE, penolakan `echo`, tanpa chunk usage di streaming.
+
+**7b. Responses playground** — create (JSON/SSE), parser event delta/completed/cancelled/error,
+`GET` sinkronisasi manual (hemat kuota), cancel idempoten saat `id` diketahui, cermin Room +
+TTL lokal 3600 s, penjelasan `store=false` & hilangnya record saat restart server.
+*Gate:* lifecycle create→delta→completed; cancel memanggil endpoint (bukan hanya tutup SSE);
+404 → `EXPIRED` lokal; error stream tanpa `[DONE]` dilaporkan gagal; `store=false` tanpa
+GET/cancel pasca-selesai.
+
+**7c. Embeddings** — hanya bila `embedBaseUrl` terisi; input 1..64, float & base64
+(decode little-endian float32, ekuivalen byte-level), dimensi native, cosine lokal,
+riwayat opt-in.
+*Gate:* float≡base64; mismatch dimensi → 400 terpetakan; cosine benar; menu nonaktif
+tanpa URL embed.
+
+**7d. Diagnostics (developer mode)** — health/ready + parser `/metrics` sederhana.
+*Gate:* parse lulus; tidak tampil default di release.
+
+### Fase 8 — P7: Hardening, Retensi & Penerimaan v1
+
+*Acuan: `02` §9, `03` §3 (P7), §7 (kriteria penerimaan), §8 (uji server nyata), §9 (risiko).*
+
+**Tugas:**
+
+- [ ] WorkManager retensi harian: record Responses kedaluwarsa, usage lama, embedding/
+      completion opt-in kadaluarsa, file kredensial yatim. Aksi hapus per data & "hapus semua".
+- [ ] Pecah modul `feature:*` bila masih satu modul (D6 jatuh tempo di sini).
+- [ ] Audit keamanan menyeluruh: R8 serializer, FLAG_SECURE, log bersih, cleartext release
+      tertutup, backup rules, review dependensi (lisensi/ukuran/keamanan; tanpa wildcard).
+- [ ] Dokumentasi repo Android: setup server, `adb reverse`, `orkestra-admin key issue`,
+      menjalankan fixture contract test, batasan yang diketahui.
+- [ ] Uji penerimaan end-to-end vs server nyata (fixtures tiny) — 12 skenario `03` §8.3
+      dicatat sebagai bukti di repo Android.
+
+**Gerbang selesai (kriteria penerimaan v1, ringkas `03` §7):**
+
+- [ ] Seluruh endpoint relevan terakses; admin CLI tidak ada di UI; profil ganda berfungsi.
+- [ ] Fixture kontrak + parser SSE (termasuk 413/408 & split UTF-8) hijau; error mapper aman.
+- [ ] Nol secret di Room/DataStore/log/query/backup; nol auto-retry POST generasi;
+      nol cleartext release; nol temuan keamanan kategori tinggi terbuka.
+- [ ] Coordinator tahan rotasi/navigasi/process-death; throttle terbukti pada stream
+      sintetis 10.000 chunk; migrasi Room teruji; usage null tidak tampil sebagai 0.
+- [ ] CI hijau penuh + instrumented test lulus di emulator API 33 host ini (per D11); Koin `verify()` hijau;
+      bukti uji server nyata lengkap (chat + embed).
+
+---
+
+## 5. Matriks Traceability (Fitur ↔ Fase)
+
+| Fitur | Fase utama | Dokumen acuan |
+|---|---|---|
+| Fondasi, CI, keamanan build | 1 (P0) | `03` §2–3, `04` §1/§8 |
+| Kontrak REST/SSE, error, kuota header | 2 (P1) | `01` §3–§8 |
+| Room v1, DataStore, Keystore | 3 (P2) | `02` §3–§4, §7 |
+| Connections, profil ganda, Models | 4 (P3) | `00` §7, `03` P3 |
+| Chat JSON/SSE, Stop, sampling, riwayat | 5 (P4) | `01` §6.5, `02` §5 |
+| Structured output strict | 6 (P5) | `01` §6.5 |
+| Tool calling streaming | 6 (P5) | `01` §6.5, `02` §5.4 |
+| Completions legacy | 7 (P6a) | `01` §6.6 |
+| Responses create/get/cancel | 7 (P6b) | `01` §6.8, `02` §5.5 |
+| Embeddings + cosine | 7 (P6c) | `01` §6.7 |
+| Diagnostics `/metrics` | 7 (P6d) | `01` §6.3 |
+| Retensi, audit, penerimaan | 8 (P7) | `02` §9, `03` §7–§9 |
+
+## 6. Gerbang Mutu yang Berlaku di Semua Fase
+
+- Setiap PR: `assembleDebug`, `testDebugUnitTest`, `lintDebug`, `detekt`, `ktlintCheck`,
+  `assembleRelease` (instruksi persis mengikuti konfigurasi repo Android).
+- Perubahan DTO/endpoint **wajib** fixture + test kontrak; perubahan skema Room **wajib**
+  naik versi + migration test (`03` §6).
+- Tidak ada PR yang memperkenalkan: secret di log/Room, retry otomatis POST generasi,
+  cleartext release, `fallbackToDestructiveMigration` di release, atau DTO dengan field
+  yang ditolak server.
+
+## 7. Ditunda Setelah v1 (dengan pemicu)
+
+| Item | Pemicu memulai | Sumber |
+|---|---|---|
+| OIDC/JWT penuh (AppAuth+PKCE+refresh) | Server mode `jwt`/`both` + IdP uji tersedia | `03` §10 |
+| Foreground service stream latar | Kebutuhan lapangan stream panjang di background | `00` §10 |
+| SQLCipher | Ancaman root/physical extraction / kepatuhan | `00` §8 |
+| Export/impor data | Permintaan pengguna (tanpa secret) | `02` §9.3 |
+| QR/deep-link provisioning key | Alur onboarding tim lebih besar | `03` §10 |
+| Multi-model / hot-swap | Server mendukung >1 model per profil | `00` §10 |
+| Certificate pinning built-in | Deployment produksi host tetap | `03` §10 |
+
+## 8. Risiko Utama (ringkas, lengkap di `03` §9)
+
+| Risiko | Fase paling terdampak | Mitigasi roadmap |
+|---|---|---|
+| Kontrak server berubah tanpa sinkronisasi | 2, 7 | SHA server dicatat; kontrak+fixture diperbarui bersama; CI contract test |
+| SSE ter-buffer / parser memotong UTF-8 | 2, 5 | Uji chunked split di setiap batas byte (`01` §7) |
+| Duplikasi generasi/kuota akibat retry | 2, 5 | Kebijakan retry eksplisit + test "POST tidak diulang" |
+| Secret bocor (log/backup/crash) | 3, 4, 8 | Keystore, redaksi, `allowBackup=false`, `FLAG_SECURE`, audit P7 |
+| Process death saat streaming | 5 | Coordinator + recovery `INTERRUPTED`, tanpa resume |
+| Keterbatasan tool calling server (`required`+streaming) | 6 | UI menjelaskan batasan; parser menangani semua bentuk |
+| Store Responses hilang (TTL/restart) | 7 | Room cermin lokal; 404 → `EXPIRED` |
+
+---
+
+## 9. Langkah Selanjutnya yang Disarankan
+
+1. **Setujui roadmap ini** (atau koreksi fase/keputusan terbuka D1–D9; D10/D11 sudah terkunci).
+2. Jalankan **Fase 0** — inventarisasi dokumen rujukan yang hilang (G1), bukti server uji (G9),
+   + kunci applicationId & matriks versi kompatibel SDK 33 (D1/D2).
+3. Baru setelah Fase 0 hijau, mulai Fase 1 (bootstrap). Tidak ada kode sebelum langkah 1–2.
+
+*Dokumen ini sengaja hanya berisi analisa dan rencana. Pembuatan kode dimulai pada
+Fase 1 setelah roadmap disetujui.*

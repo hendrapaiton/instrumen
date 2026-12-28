@@ -1,0 +1,58 @@
+   Compiling orkestra-fuzz v0.0.0 (/root/rustopia/orkestra/fuzz)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.63s
+=== fuzz_chat_request (max_total_time=60)
+WARNING: Failed to find function "__sanitizer_acquire_crash_state".
+WARNING: Failed to find function "__sanitizer_print_stack_trace".
+WARNING: Failed to find function "__sanitizer_set_death_callback".
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 3871927911
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: A corpus is not provided, starting from an empty corpus
+#2	INITED exec/s: 0 rss: 28Mb
+WARNING: no interesting inputs were found so far. Is the code instrumented for coverage?
+This may also happen if the target rejected all inputs we tried so far
+#524288	pulse  corp: 1/1b lim: 4096 exec/s: 262144 rss: 28Mb
+#1048576	pulse  corp: 1/1b lim: 4096 exec/s: 209715 rss: 28Mb
+#2097152	pulse  corp: 1/1b lim: 4096 exec/s: 262144 rss: 28Mb
+#4194304	pulse  corp: 1/1b lim: 4096 exec/s: 279620 rss: 28Mb
+#8388608	pulse  corp: 1/1b lim: 4096 exec/s: 289262 rss: 28Mb
+#16777216	pulse  corp: 1/1b lim: 4096 exec/s: 305040 rss: 28Mb
+#18451962	DONE   corp: 1/1b lim: 4096 exec/s: 302491 rss: 28Mb
+Done 18451962 runs in 61 second(s)
+=== fuzz_jwt (max_total_time=60)
+WARNING: Failed to find function "__sanitizer_acquire_crash_state".
+WARNING: Failed to find function "__sanitizer_print_stack_trace".
+WARNING: Failed to find function "__sanitizer_set_death_callback".
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 505123812
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: A corpus is not provided, starting from an empty corpus
+#2	INITED exec/s: 0 rss: 29Mb
+WARNING: no interesting inputs were found so far. Is the code instrumented for coverage?
+This may also happen if the target rejected all inputs we tried so far
+#1048576	pulse  corp: 1/1b lim: 4096 exec/s: 524288 rss: 30Mb
+#2097152	pulse  corp: 1/1b lim: 4096 exec/s: 419430 rss: 30Mb
+#4194304	pulse  corp: 1/1b lim: 4096 exec/s: 466033 rss: 30Mb
+#8388608	pulse  corp: 1/1b lim: 4096 exec/s: 441505 rss: 30Mb
+#16777216	pulse  corp: 1/1b lim: 4096 exec/s: 430185 rss: 30Mb
+#25545567	DONE   corp: 1/1b lim: 4096 exec/s: 418779 rss: 30Mb
+Done 25545567 runs in 61 second(s)
+=== fuzz_utf8 (max_total_time=60)
+WARNING: Failed to find function "__sanitizer_acquire_crash_state".
+WARNING: Failed to find function "__sanitizer_print_stack_trace".
+WARNING: Failed to find function "__sanitizer_set_death_callback".
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 1418331318
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: A corpus is not provided, starting from an empty corpus
+#2	INITED exec/s: 0 rss: 27Mb
+WARNING: no interesting inputs were found so far. Is the code instrumented for coverage?
+This may also happen if the target rejected all inputs we tried so far
+#262144	pulse  corp: 1/1b lim: 2611 exec/s: 87381 rss: 28Mb
+#524288	pulse  corp: 1/1b lim: 4096 exec/s: 87381 rss: 28Mb
+#1048576	pulse  corp: 1/1b lim: 4096 exec/s: 87381 rss: 28Mb
+#2097152	pulse  corp: 1/1b lim: 4096 exec/s: 83886 rss: 28Mb
+#4194304	pulse  corp: 1/1b lim: 4096 exec/s: 107546 rss: 28Mb
+#6376487	DONE   corp: 1/1b lim: 4096 exec/s: 104532 rss: 28Mb
+Done 6376487 runs in 61 second(s)
+FUZZ PASS
