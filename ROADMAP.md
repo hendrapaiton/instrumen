@@ -1,8 +1,8 @@
 # ROADMAP — Aplikasi Android Native Klien Orkestra
 
 > Status: **Dokumen analisa & roadmap — BELUM ada kode yang dibangun**
-> Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-28 (lihat §2.5) · Keputusan terkunci: D10 (CLI-only), D11 (SDK 33)
-> Sinkronisasi server: HEAD repo server `ae3b2648d3e171f3d89c4f71dda6c7b43d289dd8` (2026-12-28) — kontrak `docs/01` terverifikasi cocok dengan kode; dokumen konteks server yang dibutuhkan sudah disalin ke `docs/architecture/` dan `docs/harness/` di workspace ini (lihat §2.5)
+> Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-29 (lihat §2.5–§2.6) · Keputusan terkunci: D1 (applicationId), D10 (CLI-only), D11 (SDK 33)
+> Sinkronisasi server: HEAD repo server `f98b751956a935d0720b3ff3f4184c4d0580f51b` (2026-12-29) — kontrak `docs/01` terverifikasi cocok dengan kode (perubahan sejak `ae3b2648…` murni rename `proctor` → `orkestra`, tanpa perubahan logika); dokumen konteks server yang dibutuhkan sudah disalin ke `docs/architecture/` dan `docs/harness/` di workspace ini sebagai snapshot historis (lihat §2.5–§2.6)
 > Sumber analisa: `docs/00-preparation-architecture.md`, `docs/01-api-contract.md`, `docs/02-room-and-state-design.md`, `docs/03-external-project-roadmap.md`, `docs/04-tech-stack.md`, `docs/README.md`
 > Prinsip: dokumen ini adalah *rencana kerja bertahap*. Tidak ada proyek Gradle/Kotlin yang dibuat pada tahap ini.
 
@@ -11,8 +11,11 @@
 ## 1. Ringkasan Eksekutif
 
 Proyek ini adalah pembangunan **aplikasi Android native Kotlin** sebagai klien penuh server
-**orkestra** (AI LLM API Provider, Rust + Candle, kompatibel OpenAI) di **repository terpisah**
-di luar repository server. Server **tidak diubah** pada roadmap ini.
+**orkestra** (AI LLM API Provider, Rust + Candle, kompatibel OpenAI). Proyek dibangun di root
+**repository ini (`otodidak/`)** — satu-satunya hal yang "terpisah" adalah server `orkestra`,
+yang berada di repository lain dan **tidak diubah** pada roadmap ini. (Audit QA 2026-12-29:
+sejumlah dokumen hulu `docs/00–04` masih memakai framing lama "repository Android terpisah/
+baru"; koreksinya dicatat sebagai tugas Fase 0 di §2.6 dan §4 Fase 0.)
 
 Keputusan arsitektur yang sudah matang di dokumen persiapan:
 
@@ -68,41 +71,56 @@ pengujian tiap fase:
    dan `GET /v1/responses/{id}` (`01` §3). → Cache model di Room, tanpa polling agresif;
    refresh manual/≥5 menit.
 7. **`usage` bisa `null`/tidak terkirim** (Responses gagal, streaming tanpa usage, cancel).
-   → Aturan keras: jangan tampilkan `0` sebagai usage final (`02` §3.8).
+   → Aturan keras: jangan tampilkan `0` sebagai usage final (`02` §3.8). **Koreksi QA
+   2026-12-29 (M1):** pada respons create langsung dan frame streaming, Responses memang
+   memakai `usage: null` bila belum ada; tetapi record Responses yang **tersimpan** selalu
+   menyimpan usage — kegagalan/cancel setelah finalisasi tersimpan sebagai `{0,0,0}`, bukan
+   `null` (`responses.rs` meng-coerce sebelum `ResponseStore::finish`). Jadi klien **tidak
+   boleh** mengandalkan `usage == null` saja: usage semua-nol pada record `failed`/`cancelled`
+   juga harus diperlakukan sebagai "tidak tersedia".
 8. **Dua proses server terpisah** (chat 3000 / embed 3001, model berbeda). → `ServerProfile`
    menyimpan dua base URL sejak P2/P3; fitur embeddings nonaktif bila URL embed kosong.
 9. **Bind loopback-only** → emulator `10.0.2.2`, `adb reverse`, atau tunnel; dilarang
    melonggarkan bind ke `0.0.0.0` (`00` §6). → Prosedur koneksi masuk DoD P3 dan P6–P7.
 10. **Store Responses in-memory TTL 1 jam**; restart server menghapusnya (`01` §6.8).
     → Room adalah cermin lokal; status `EXPIRED` lokal setelah 404/TTL.
+11. **`max_tokens` di-clamp server, tidak pernah ditolak per-request** (QA 2026-12-29, M2):
+    nilai di atas hard cap 512 dipotong (`budget.rs`), bukan 400. Penolakan hanya di level
+    konfigurasi server saat startup. → Validasi lokal klien tidak boleh menjanjikan 400 untuk
+    `max_tokens` besar; cukup beri hint/clamp lokal yang konsisten dengan perilaku clamp.
+12. **Urutan pemeriksaan embeddings:** model id dicek sebelum ketersediaan profil — pada
+    profil chat, `model: "pinned-embed"` → 503 `model_unavailable`, tetapi model lain → 404
+    (QA 2026-12-29, m2). Dan pada error streaming chat di tengah stream, server tetap dapat
+    mengirim chunk `finish_reason` (default `"stop"`) setelah `event: error` (m4) → parser
+    wajib menentukan gagal **semata dari `event: error`**, bukan dari `finish_reason`.
 
 ### 2.3 Celah, risiko, dan hal yang belum terverifikasi di workspace ini
 
 | # | Temuan | Dampak | Penanganan di roadmap |
 |---|---|---|---|
-| G1 | **Teratasi 2026-12-28**: seluruh dokumen konteks yang dirujuk `docs/00–04` (ADR-0002, `01-design.md`, `00-host-profile.md`, harness `00–04` beserta output teksnya) **sudah disalin ke workspace ini** di `docs/architecture/` dan `docs/harness/`; `docs/` kini mandiri tanpa rujukan path ke direktori proyek server | Tidak ada lagi dependensi file keluar workspace; salinan adalah snapshot SHA `ae3b2648…` dan bisa basi bila server berubah | Fase 1: gerbang *contract sync* memperbarui salinan bila dokumen server berubah |
-| G2 | **Teratasi 2026-12-28**: kode server diperiksa langsung; SHA acuan `ae3b2648d3e171f3d89c4f71dda6c7b43d289dd8`. Item kunci (12 route, DTO, error mapping, konstanta batas) **cocok** dengan `01`/`02` — tanpa perbedaan material; catatan endpoint ada di `docs/01`, entitas di `docs/02` | Risiko kontrak basi tertutup *pada SHA ini*; risiko berulang hanya bila server berubah lagi | Fase 1: gerbang *contract sync* — catat SHA baru + perbarui `docs/01`/`docs/02` dan fixture setiap kali server berubah (`03` §6) |
+| G1 | **Sebagian teratasi (koreksi QA 2026-12-29):** dokumen konteks utama (`01-design.md`, `00-host-profile.md`, ADR-0002, harness `00–04` + output) sudah disalin ke `docs/architecture/` & `docs/harness/`, tetapi salinan itu adalah **snapshot historis server**: isinya masih memuat path & perintah operasional `/root/rustopia/orkestra` yang memang benar *untuk menjalankan server*, namun tidak resolve di repo ini; dua dokumen server (`02-host-profile-sandbox.md`, ADR-0001) yang dikutip harness belum ikut disalin. Pernyataan lama "tidak ada lagi rujukan path ke direktori server" **terbukti salah** dan dicabut | Klien tidak bergantung pada file server untuk membaca kontrak, tetapi pembaca bisa keliru mengira perintah/path orkestra berlaku di repo ini; salinan bisa basi diam-diam bila server berubah | Fase 0: putuskan nasib salinan (arsipkan sebagai snapshot SHA-saat-itu di luar jalur baca utama, atau lengkapi salinan yang hilang); gerbang *contract sync* memperbarui salinan bila dokumen server berubah (§2.6) |
+| G2 | **Terverifikasi ulang 2026-12-29 (QA)**: kode server diperiksa langsung pada HEAD `f98b751…`; diff `crates/` sejak `ae3b2648…` murni rename `proctor` → `orkestra` (28+/28−), tanpa perubahan route/konstanta/DTO/SSE. Item kunci (12 route, DTO, error mapping, konstanta batas) **cocok** dengan `01`/`02`. Dua koreksi material ada pada *ringkasan roadmap lama*, bukan pada `01`: (M1) usage record Responses tersimpan `{0,0,0}` (§2.2 no. 7); (M2) `max_tokens` >512 di-*clamp*, bukan ditolak (§2.6). `docs/01` hanya perlu klarifikasi minor: audience JWT adalah konfigurasi (bukan default hardcoded), urutan 404/503 embeddings | Risiko kontrak basi tertutup *pada HEAD ini*; risiko berulang hanya bila server berubah lagi | Fase 1: gerbang *contract sync* — catat SHA baru + perbarui `docs/01`/`docs/02` dan fixture setiap kali server berubah (`03` §6) |
 | G3 | ~~Lingkungan build belum terverifikasi~~ **Teratasi 2026-12-28**: JDK 17.0.21.1, SDK 33, `adb`/emulator/AVD API 33, Git, Rust, WSL2 terverifikasi di host (detail di audit Fase 0). Yang tersisa hanya akses/build server uji (G9) | Risiko terhambat di langkah pertama **hilang**; sisa risiko bergeser ke versi kompatibel-SDK 33 (D11) | Tidak ada tindakan lingkungan; matriks versi (D2) dipilih dalam batas SDK 33 pada Fase 0 |
 | G4 | Keputusan bootstrap belum final: pasangan versi AGP↔Kotlin↔Compose Compiler↔KSP↔Room, library Markdown, pilihan `okhttp-sse` vs parser SSE manual, Tink opsional (`04` §1, §5; `00` §10) | Salah pilih = rework di P1/P5 | Fase 0 menetapkan matriks versi + ADR singkat di repo Android; default aman sudah direkomendasikan dokumen |
-| G5 | `applicationId` baru diusulkan `id.otodidak.android` (`03` §1), belum diputuskan final | Sulit diubah setelah rilis | Keputusan Fase 0, dikunci sebelum P0 selesai |
+| G5 | ~~Belum diputuskan~~ **Teratasi 2026-12-29**: `applicationId` dikunci `id.otodidak.android` (D1) — satu-satunya nilai yang diusulkan semua dokumen. Yang masih terbuka hanya `namespace` AGP (tidak disebut di dokumen mana pun; wajib ada di AGP modern) | Sulit diubah setelah rilis | `namespace` ditetapkan di Fase 0/1 bersamaan bootstrap (default: samakan dengan `applicationId`) |
 | G6 | Parameter server bersifat konfigurasi (context window default 1024, tapi fixture uji 128 — `01` §6.5, `03` §8.1) | Validasi lokal klien bisa salah bila hardcode | Hint per-profil di `server_profiles` (`02` §3.1); selalu tangani `400 param=prompt` dari server |
 | G7 | Estimasi tokenisasi embeddings server berbeda dari tokenizer LLM (`01` §6.7) | Budget lokal hanya estimasi konservatif | P6: tampilkan peringatan + tangani 400 server sebagai jalur normal |
 | G8 | `/metrics` publik tanpa auth (`01` §5) | Kebocoran info bila terekspos | Hanya developer mode; tidak default di release (P6/P7) |
-| G9 | Server nyata **belum dibangun/dijalankan** dari workspace ini (late 2026-12-28: prasyarat host-nya ada — WSL2 archlinux Running, Rust 1.100.1, curl — tetapi build `orkestra`, fixture tiny, dan `orkestra-admin` belum pernah dijalankan/dibuktikan di host ini) | Uji end-to-end (P3 DoD, P7) belum dapat dieksekusi sampai server uji berdiri | Prasyarat eksplisit Fase 0; skenario `03` §8 menjadi gerbang P4-smoke (P3) dan P7 |
+| G9 | ~~Belum dibangun/dijalankan~~ **Teratasi 2026-12-29 (QA)**: `bash scripts/qa_e2e.sh` pada HEAD server `f98b751…` lulus **167 PASS / 0 FAIL / 2 deviasi diketahui**, melawan server nyata dua profil (chat `pinned` + embed `pinned-embed`, fixture tiny-random/tiny-bert, termasuk listener TLS) di dalam WSL; `cargo test --workspace --all-targets` juga hijau. Kata `orkestra-admin` sudah termasuk dalam build tersebut. Yang tersisa bukan lagi "server berdiri" melainkan jalur emulator→server (`10.0.2.2`/`adb reverse`) yang memang baru teruji di P3 | Uji end-to-end server-side sudah dapat dieksekusi kapan pun server berubah (regresi terdeteksi oleh `qa_e2e.sh`); sisa risiko bergeser ke konektivitas emulator (P3) | Smoke emulator→server menjadi bukti P3 (bukan lagi prasyarat Fase 0); skenario `03` §8 tetap gerbang P3/P7; `qa_e2e.sh` dijalankan ulang setiap *contract sync* |
 
-### 2.4 Keputusan (D10/D11 terkunci; sisanya terbuka dengan default yang direkomendasikan)
+### 2.4 Keputusan (D1/D10/D11 terkunci; sisanya terbuka dengan default yang direkomendasikan)
 
 | ID | Keputusan | Status & default roadmap | Kapan dikunci | Sumber |
 |---|---|---|---|---|
-| D1 | Application ID & nama paket | Terbuka. Default: `id.otodidak.android` | Fase 0 | `00` §10, `03` §1 |
-| D2 | Matriks versi (AGP/Kotlin/Gradle/JDK/library; SDK terkunci di D11) | Terbuka. Default: stabil terbaru saat bootstrap **dalam batas kompatibel SDK 33**, dipin di version catalog | Fase 0 | `04` §1 |
+| D1 | Application ID & nama paket | **TERKUNCI 2026-12-29** — `applicationId = id.otodidak.android` (nilai tunggal yang diusulkan `00` §10 & `03` §1; QA menemukan tidak ada nilai saingan). Tersisa `namespace` AGP: belum disebut dokumen mana pun, ditetapkan saat bootstrap Fase 1 (default: samakan dengan `applicationId`) | Terkunci (namespace: Fase 1) | `00` §10, `03` §1 |
+| D2 | Matriks versi (AGP/Kotlin/Gradle/JDK/library; SDK terkunci di D11) | Terbuka dengan batas tegas hasil QA 2026-12-29: hanya pasangan resmi yang mendukung **compileSdk 33 + JDK 17** (host hanya punya JDK 17.0.21.1; JDK 21 tidak terinstal). Rekomendasi lama "versi stabil terbaru saat bootstrap" (`04` §1, `00` §10, `03` §1) **ditarik** — versi terbaru mensyaratkan compileSdk ≥34/35, akan gagal build di SDK 33 atau memaksa unduhan yang dilarang D11 | Fase 0 | `04` §1 |
 | D3 | Renderer Markdown Compose | Terbuka. Default: tanpa JS/WebView; fallback teks polos + code block monospace | Fase 0 (evaluasi), P4 (implementasi) | `04` §2 |
 | D4 | SSE: `okhttp-sse` vs parser manual | Terbuka. Default: uji keduanya di P1 terhadap kontrak `01` §7; catat ADR | P1 | `04` §5 |
 | D5 | Tink AEAD vs Keystore langsung | Terbuka. Default: langsung Android Keystore (v1); Tink hanya bila disetujui | Fase 0/P2 | `04` §4 |
 | D6 | Modul `feature:*` terpisah vs satu modul `:features` awal | Terbuka. Default: boleh satu modul di P3–P4, wajib dipecah sebelum P7; batas layer sejak awal | P0 | `00` §5.2, `03` §2 |
 | D7 | Paging daftar percakapan vs `Flow` list | Terbuka. Default: `Flow` untuk skala kecil; Paging 3 bila riwayat panjang | P4 | `04` §2, §9 |
 | D8 | SQLCipher, foreground service, AppAuth/JWT penuh, export data, pinning | **Ditunda** — pemicu tercatat di §7 roadmap ini | P7 | `03` §10 |
-| D9 | Repository & hosting repo Android (GitHub/GitLab) + CI | Terbuka. Default: dipilih di Fase 0; CI sesuai hosting | Fase 0 | `04` §8 |
+| D9 | Hosting/remote & CI repo Android | **Repository sudah ada** — folder ini (`otodidak/`) *adalah* repo proyek Android (inisiatif repo selesai 2026-12-28); tidak ada tugas "buat repo baru". Tersisa hanya hosting remote (GitHub/GitLab) + CI sesuai hosting | Fase 0 | `04` §8 |
 | D10 | IDE/tooling pengembangan | **TERKUNCI** — CLI-only tanpa Android Studio (keputusan pengguna, 2026-12-28): VS Code + Android SDK + AVD/emulator yang sudah ada di host; build/test lewat Gradle wrapper & CLI. Deviasi sadar dari `03` §1 yang mensyaratkan Studio — konsekuensinya Compose Preview tidak dipakai, verifikasi UI lewat emulator | Fase 0 (terkunci) | Keputusan host |
 | D11 | Versi SDK Android | **TERKUNCI** — **compileSdk = targetSdk = 33, minSdk = 26** (keputusan pengguna, 2026-12-28, keterbatasan resource host): memakai platform, build-tools, system-image, dan AVD API 33 yang sudah terpasang; **tidak mengunduh** platform/system-image terbaru. Konsekuensi: pasangan AGP/Kotlin/Compose/Room wajib dipilih yang kompatibel compileSdk 33, dan instrumented test lokal berjalan di emulator API 33 (deviasi sadar dari gerbang P0 "API terbaru" di `03`) | Fase 0 (terkunci) | Keputusan host |
 
@@ -126,11 +144,14 @@ Diperiksa menyilang: `docs/00–04` + `docs/README.md` ↔ `ROADMAP.md` ↔ `ope
 | D10: tanpa Android Studio | `03` §1 mensyaratkan "Android Studio stabil terkini" | CLI-only VS Code (host memang tanpa Studio) |
 | D11: SDK 33 | `00` §10, `03` §1, `04` §1: compile/target "stabil terbaru"; gerbang uji "API terbaru" (`03` P0 & kriteria 15; `04` §7) | compile/target = 33; uji lokal di AVD API 33; minSdk 26 tidak teruji di emulator 26 secara lokal |
 
-**Referensi internal — tereselesaikan 2026-12-28:** path lama `docs/android/…` di `00`/`03`/`README`
-diganti path lokal workspace ini (`docs/00…04`), tautan ADR di `README` menunjuk
-`docs/architecture/adr/0002…` yang sudah disalin, dan rujukan `docs/architecture/…` +
-`docs/harness/…` kini terpenuhi oleh salinan lokal di folder tersebut. Tidak ada lagi
-rujukan path ke direktori proyek server di `docs/` maupun roadmap ini (G1).
+**Referensi internal — tereselesaikan sebagian 2026-12-28, dikoreksi QA 2026-12-29:** path
+lama `docs/android/…` di `00`/`03`/`README` diganti path lokal workspace ini (`docs/00…04`),
+tautan ADR di `README` menunjuk `docs/architecture/adr/0002…` yang sudah disalin, dan rujukan
+`docs/architecture/…` + `docs/harness/…` kini terpenuhi oleh salinan lokal. Namun salinan
+`docs/harness/` + `docs/architecture/` adalah snapshot operasional server yang *memang* masih
+menunjuk `/root/rustopia/orkestra` (path itu benar untuk menjalankan server, tidak resolve di
+repo ini) — klaim §2.5 lama "tidak ada lagi rujukan path ke direktori server" **dicabut**
+(lihat G1/§2.6).
 
 **Sinkronisasi server — 2026-12-28 (SHA `ae3b2648…`):** yang diambil hanya
 item penting klien (endpoint, DTO/entitas, error, batas) dari `router.rs`, `handlers/*`,
@@ -155,7 +176,8 @@ item penting klien (endpoint, DTO/entitas, error, batas) dari `router.rs`, `hand
   engine_overloaded(Retry-After 5)/model_unavailable/500 + format `x-request-id` "-" bila kosong.
 - **Konstanta cocok**: body 262_144, timeout 120 s, keep-alive SSE 10 s, TTL store 3600 s,
   kuota 60 / 2_000 / 50_000, context_window 1024, max_tokens 256 & hard cap 512
-  (validasi menolak >512), tools ≤16 & parameters ≤65_536 byte, bind wajib loopback.
+  (per-request di-*clamp*, bukan ditolak — koreksi M2 di §2.6), tools ≤16 &
+  parameters ≤65_536 byte, bind wajib loopback.
 - **Kesimpulan: tidak ditemukan perbedaan material** antara kode server pada SHA ini dan
   `docs/01`/`docs/02` pada item-item di atas — dokumen kontrak tetap berlaku tanpa perubahan.
   ADR-0002 (Diterima) menguatkan keputusan yang sama (repo terpisah, modular, Koin, Room,
@@ -163,9 +185,50 @@ item penting klien (endpoint, DTO/entitas, error, batas) dari `router.rs`, `hand
 
 **Tindak lanjut:** `"instructions": ["ROADMAP.md"]` **sudah diterapkan** ke `opencode.jsonc`
 (2026-12-28) agar agent sesi berikutnya otomatis membaca roadmap + keputusan D10/D11 tanpa
-harus menemukan sendiri. Terkait G1: selesai — ADR-0002, dokumen arsitektur, dan harness
-sudah disalin ke `docs/architecture/` dan `docs/harness/`; tidak ada lagi rujukan path ke
-direktori proyek server di workspace ini.
+harus menemukan sendiri. Terkait G1: lihat koreksi di atas dan §2.6 — salinan ada, tetapi
+berstatus snapshot historis server, bukan sumber kebenaran operasional repo ini.
+
+### 2.6 Hasil audit QA mendalam — 2026-12-29
+
+Diperiksa menyilang tiga arah: (a) internal `otodidak/` (`ROADMAP` ↔ `docs/00–04` ↔ salinan
+`docs/architecture/`+`docs/harness/` ↔ `opencode.jsonc` ↔ `.gitignore`), (b) kontrak klien ↔
+kode aktual `orkestra/` pada HEAD `f98b751…` (termasuk `git diff ae3b2648..HEAD -- crates/`),
+(c) bukti eksekusi: `cargo test --workspace --all-targets` hijau, `cargo fmt --check` bersih,
+dan `scripts/qa_e2e.sh` **167 PASS / 0 FAIL / 2 KNOWN_DEVIATIONS** melawan server nyata dua
+profil. Kesimpulan besar: **kontrak teknis `docs/01`/`02` tetap relevan dan dapat dieksekusi
+tanpa perubahan material**; yang perlu diperbaiki sebelum pengembangan adalah konsistensi
+dokumen pengantar (`docs/00`, `03`, `04`, README) dan status salinan snapshot.
+
+**Temuan material (sudah dikoreksi pada roadmap ini):**
+
+| ID | Temuan | Bukti | Koreksi |
+|---|---|---|---|
+| M1 | Record Responses tersimpan memakai `usage {0,0,0}` untuk gagal/cancel setelah finalisasi, bukan `null` (respons create langsung & frame stream tetap `null`) | `handlers/responses.rs` coerce `unwrap_or(Usage{0,0,0})` sebelum `ResponseStore::finish` | §2.2 no. 7; aturan klien: nol-semua pada `failed`/`cancelled` = tidak tersedia |
+| M2 | `max_tokens` > hard cap 512 di-*clamp*, tidak ditolak 400 per-request | `domain/src/budget.rs` (`min(hard_max)`), uji `u32::MAX` | §2.2 no. 11; §2.5 lama dikoreksi |
+| m1 | `"audience": ["orkestra-api"]` di `01` §2.2 hanya contoh; default produksi adalah string kosong (wajib dikonfigurasi untuk mode JWT) | `config JwtSettings::default()`, `auth/jwt.rs` | Klarifikasi minor pada `01` (tugas Fase 0); klien tidak boleh hardcode |
+| m2 | Urutan embeddings: cek model id (404) mendahului 503 profil chat | `handlers/embeddings.rs:48-64` | §2.2 no. 12 |
+| m3 | Batas byte 65.536 hanya untuk `tools[].parameters`; `response_format` tidak punya batas byte server (hanya body global 256 KiB) | `application/chat_service.rs`, `tokenizer/constraint.rs` | §4 Fase 6: ≤64 KiB adalah kebijakan lokal klien yang lebih ketat, bukan kontrak |
+| m4 | Error stream chat dapat diikuti chunk `finish_reason` (default `"stop"`) | `application/chat_service.rs` jalur error vs `tool_failed` | §2.2 no. 12: gagal ditentukan semata oleh `event: error` |
+
+**Defect konsistensi internal `otodidak/` — menjadi tugas eksplisit Fase 0 (§4), bukan
+penghalang analisa:**
+
+| # | Defect | Lokasi utama | Perbaikan |
+|---|---|---|---|
+| Q1 | Framing "buat repository Android baru/terpisah" padahal folder ini adalah repo tersebut | `docs/03` §1 (termasuk tugas "Buat repository Git baru"), `docs/00`, `docs/README`, ADR-0002 salinan | Ganti menjadi "dibangun di root repo ini; server di repo lain" (D9 dipersempit ke hosting/CI) |
+| Q2 | D10 belum dipropagasikan: prasyarat "Android Studio stabil terkini" masih jadi gerbang Fase 0 | `docs/03` §1 tabel prasyarat | CLI-only VS Code; Studio bukan prasyarat |
+| Q3 | D11 belum dipropagasikan: "SDK stabil terbaru" & gerbang "API terbaru" | `docs/00` §10, `docs/03` §1/P0/kriteria 15, `docs/04` §1/§7 | compile/target 33; gerbang lokal = AVD API 33; matriks versi dibatasi pasangan resmi compileSdk 33 + JDK 17 (D2) |
+| Q4 | Rekomendasi versi "terbaru saat bootstrap" (AGP/Kotlin/Compose/Room) tidak kompatibel JDK 17 + SDK 33 | `docs/04` §1, `docs/00` §10, `docs/03` §1 | Pin pasangan kompatibel; JDK 21 tidak terinstal di host |
+| Q5 | `.gitignore` belum memuat pola signing (`*.keystore`, `*.jks`, `keystore.properties`, `google-services.json`) yang diwajibkan `03` | `.gitignore` repo ini vs `docs/03` §1 | Tambahkan sebelum bootstrap Fase 1 |
+| Q6 | Rujukan seksi salah: kriteria penerimaan disebut §9 (adalah §7) di `03`; timeout generate dirujuk ke `01` §6.4 (adalah §3/§6.5) | `docs/03`, `docs/01:25,141` | Koreksi nomor seksi |
+| Q7 | Dua generasi angka QA hidup berdampingan dalam salinan harness: 159 PASS/9 deviasi vs 167 PASS/2 deviasi (yang benar & terverifikasi ulang: **167/2**) | `docs/harness/02-usage-workflow.md`, `qa-e2e-output.txt` vs addendum `03-host-sandbox-trial.md` | Tandai output lama sebagai historis; jangan kutip deviasi #8 sebagai fakta aktif |
+| Q8 | Path UNC rusak (segment `rustopia` hilang) dalam salinan snapshot | `docs/architecture/00-host-profile.md`, `docs/harness/02-usage-workflow.md` | Perbaiki bila salinan dipertahankan; tidak memengaruhi kontrak |
+| Q9 | Salinan `docs/architecture/`+`docs/harness/` byte-identical dengan repo server dan menduplikasi kontrak dari sudut pandang server; `02-host-profile-sandbox.md` & ADR-0001 yang dikutip harness belum disalin; contoh lama di `01-design.md` salinan (response_format) sudah terlampaui `docs/01` aktual | `docs/architecture/*`, `docs/harness/*` | Keputusan Fase 0: arsipkan sebagai snapshot bertanda SHA (diperbarui hanya saat *contract sync*) atau lengkapi; jalur baca utama klien adalah `docs/00–04` + roadmap ini |
+
+**Terkunci oleh audit ini:** D1 (`id.otodidak.android`), D9 dipersempit (repo ini sudah ada),
+G9 ditutup untuk lingkup server-side (167 PASS), D2 dibatasi JDK 17 + compileSdk 33.
+**Tetap terbuka (dengan default):** D2 matriks versi persis, D3 Markdown, D4 SSE, D5 Tink,
+D6 strategi modul, D7 paging, `namespace` AGP.
 
 ---
 
@@ -228,22 +291,44 @@ bootstrap tercatat. Mengatasi temuan G1–G9 dan keputusan D1–D11 (D10/D11 sud
 
 - [x] Inventarisasi dokumen (G1): ADR-0002, `01-design.md`, `00-host-profile.md`, dan seluruh
       harness (`00–04` + output teks) **sudah disalin ke workspace ini**
-      (`docs/architecture/`, `docs/harness/`); tidak ada rujukan path ke direktori server.
-- [ ] Tetapkan lokasi & nama repository Android terpisah (di luar repo server) + hosting CI (D9).
+      (`docs/architecture/`, `docs/harness/`) sebagai snapshot historis server (koreksi QA
+      §2.6/Q9: dua dokumen `02-host-profile-sandbox.md` & ADR-0001 belum disalin; salinan
+      masih memuat path operasional server).
+- [x] Lokasi repository Android ditetapkan: **repo ini (`otodidak/`)** — proyek dibangun di
+      root repo ini, bukan repo baru terpisah (Q1). Tersisa hanya hosting remote + CI (D9).
+- [ ] Propagasikan keputusan terkunci ke dokumen hulu (Q1–Q4): ganti framing "repository
+      terpisah/baru" di `docs/00`, `docs/03` (termasuk hapus tugas "Buat repository Git baru"),
+      `docs/README` dan ADR-0002 salinan; terapkan D10 (hapus prasyarat Android Studio di
+      `03` §1); terapkan D11 (ganti "SDK stabil terbaru/API terbaru" di `00` §10, `03` §1/P0/
+      kriteria 15, `04` §1/§7 menjadi SDK 33 + AVD API 33); batasi rekomendasi versi di
+      `04` §1 ke pasangan resmi compileSdk 33 + **JDK 17** (JDK 21 tidak terinstal di host).
+- [ ] Perbaiki defect dokumen kecil (Q5–Q8): pola signing di `.gitignore`
+      (`*.keystore`, `*.jks`, `keystore.properties`, `google-services.json`); nomor seksi
+      `03` (§9→§7 kriteria penerimaan) dan `01` (§6.4→§3/§6.5 untuk timeout); tandai output
+      harness generasi 159/9 sebagai historis (yang berlaku 167/2); perbaiki path UNC rusak
+      di salinan bila salinan dipertahankan.
+- [ ] Putuskan nasib salinan `docs/architecture/` + `docs/harness/` (Q9): arsipkan sebagai
+      snapshot bertanda SHA di luar jalur baca utama (diperbarui hanya saat *contract sync*),
+      atau lengkapi salinan yang hilang (`02-host-profile-sandbox.md`, ADR-0001). Jalur baca
+      utama klien adalah `docs/00–04` + roadmap ini.
 - [x] Periksa lingkungan: JDK 17/21 LTS, Android SDK, AVD/emulator API 33 (per D11),
       `adb`; catat versi aktual (G3). *Selesai 2026-12-28 — lihat §"Hasil audit
       host" di bawah. Android Studio **sengaja tidak dipakai** (keputusan D10): pengembangan
       CLI-only dengan VS Code + SDK + AVD yang sudah terpasang di host. Versi SDK dikunci
       **33** (keputusan D11, keterbatasan resource host) — bukan kekurangan dan tidak ada
       unduhan platform terbaru yang direncanakan.*
-- [ ] Pastikan akses server uji: build `orkestra` di WSL/host + fixture tiny
-      (`tiny-random` chat, `tiny-bert` embed) dan CLI `orkestra-admin` (G9; prosedur `03` §8.1).
-- [ ] Kunci keputusan tersisa D1 (applicationId), D2 (matriks versi AGP↔Gradle↔Kotlin↔Compose
-      Compiler↔KSP↔Room↔JDK **dalam batas kompatibel compileSdk 33** — bagian SDK-nya sudah
-      terkunci di D11), D3 (kandidat Markdown), D5 (Keystore langsung), D6 (strategi modul),
-      D9 (repo + hosting CI).
-- [x] Catat commit SHA server acuan kontrak `01`: `ae3b2648d3e171f3d89c4f71dda6c7b43d289dd8`
-      (2026-12-28) — sinkronisasi endpoint/entitas selesai, tanpa perbedaan material (G2, §2.5).
+- [x] Pastikan akses server uji (G9): **selesai 2026-12-29** — `scripts/qa_e2e.sh` server
+      pada HEAD `f98b751…` lulus 167 PASS / 0 FAIL / 2 deviasi diketahui melawan server nyata
+      dua profil di WSL (fixture `tiny-random` chat + `tiny-bert` embed, `orkestra-admin`
+      termasuk). Sisa hanya smoke emulator→server di P3.
+- [x] Kunci D1: `applicationId = id.otodidak.android` (2026-12-29, §2.4).
+- [ ] Kunci keputusan tersisa D2 (matriks versi AGP↔Gradle↔Kotlin↔Compose Compiler↔KSP↔Room
+      **hanya pasangan resmi compileSdk 33 + JDK 17** — bagian SDK terkunci di D11), D3
+      (kandidat Markdown), D5 (Keystore langsung), D6 (strategi modul), D9 (hosting remote +
+      CI), dan `namespace` AGP (default: samakan dengan `applicationId`).
+- [x] Catat commit SHA server acuan kontrak `01`: `f98b751956a935d0720b3ff3f4184c4d0580f51b`
+      (2026-12-29; sebelumnya `ae3b2648…`) — sinkronisasi endpoint/entitas selesai; sejak
+      `ae3b2648…` hanya rename `proctor` → `orkestra`, tanpa perbedaan kontrak material (G2, §2.6).
 
 #### Hasil audit host — 2026-12-28 (pencatatan saja, tanpa unduhan/instalasi)
 
@@ -258,6 +343,7 @@ bootstrap tercatat. Mengatasi temuan G1–G9 dan keputusan D1–D11 (D10/D11 sud
 | Git / curl | ✅ | Git 2.56.1.windows.2; curl 8.23.0 |
 | Rust / Cargo (server orkestra) | ✅ | cargo & rustc 1.100.1 |
 | WSL2 | ✅ | Distro default `archlinux` (WSL 2) sedang Running — lingkungan siap untuk server uji `03` §8.1 |
+| re-verifikasi QA 2026-12-29 | ✅ | JDK 17.0.21.1 terkonfirmasi; `platforms/` hanya berisi `android-33`; system-image `android-33/google_apis/x86_64` ada; `emulator -list-avds` = `androbalap_api33` (tidak sedang berjalan, `adb devices` kosong) — tidak ada perubahan lingkungan sejak audit 2026-12-28, dan tidak ada JDK 21 |
 | Gradle (global) | ⚪ Tidak terinstal | *Normal* — versi final dipasok Gradle wrapper yang dipin di Fase 1 |
 | Kotlin CLI | ⚪ Tidak terinstal | *Normal* — Kotlin datang dari Gradle plugin, bukan CLI global |
 
@@ -279,9 +365,10 @@ di `03` disesuaikan menjadi API 33 untuk host ini.
 **Catatan bukan-blocker:** `sdkmanager` 22.0 berfungsi tetapi sudah deprecated (Google
 menyarankan Android CLI).
 
-**Gerbang selesai (exit gate):** checklist lingkungan hijau; D10/D11 sudah terkunci di
-roadmap ini dan keputusan tersisa D1/D2/D6/D9 tertulis sebagai ADR singkat di repo Android;
-daftar dokumen hilang (bila ada) tertulis dengan
+**Gerbang selesai (exit gate):** checklist lingkungan hijau; D1/D10/D11 sudah terkunci di
+roadmap ini dan keputusan tersisa D2/D6/D9 (+ `namespace`) tertulis sebagai ADR singkat di repo ini;
+propagasi D10/D11 ke `docs/00`/`03`/`04` dan perbaikan Q5–Q9 (§2.6) selesai atau tercatat
+sebagai ADR dengan pemilik tindak lanjut; daftar dokumen hilang (bila ada) tertulis dengan
 pemilik tindak lanjut. *Catatan: ketiadaan Android Studio (D10) dan penggunaan SDK 33
 (D11) bukan kekurangan — keduanya keputusan terkunci; "checklist lingkungan hijau"
 untuk host ini berarti JDK 17 + SDK 33 + AVD API 33 berfungsi sebagaimana ter-audit.*
@@ -438,7 +525,9 @@ ke **server nyata**, dengan keamanan kredensial penuh.
 
 - [ ] Mode output: Text / JSON Object / JSON Schema strict — editor schema + validasi lokal
       lengkap (additionalProperties, required penuh, tanpa root anyOf/oneOf, ≤5.000 node,
-      kedalaman ≤10, enum ≤1.000; schema ≤64 KiB) per `01` §6.5.
+      kedalaman ≤10, enum ≤1.000; schema ≤64 KiB sebagai batas **lokal klien** yang lebih
+      ketat — server tidak punya batas byte khusus `response_format`, hanya body global
+      256 KiB; batas byte 65.536 server hanya untuk `tools[].parameters`) per `01` §6.5.
 - [ ] Panel Tools: CRUD `tool_definitions` (enabled ≤16), `tool_choice`
       (auto/none/required/function), keterangan perilaku aktual server di UI.
 - [ ] `ToolCallDeltaBuilder`: akumulasi argumen per index → validasi JSON akhir →
@@ -562,9 +651,11 @@ tanpa URL embed.
 
 ## 9. Langkah Selanjutnya yang Disarankan
 
-1. **Setujui roadmap ini** (atau koreksi fase/keputusan terbuka D1–D9; D10/D11 sudah terkunci).
-2. Jalankan **Fase 0** — inventarisasi dokumen rujukan yang hilang (G1), bukti server uji (G9),
-   + kunci applicationId & matriks versi kompatibel SDK 33 (D1/D2).
+1. **Setujui roadmap ini** (atau koreksi fase/keputusan terbuka D2–D7; D1/D10/D11 sudah terkunci).
+2. Jalankan **Fase 0** — propagasikan D10/D11 dan framing repo (Q1–Q4), perbaiki defect
+   dokumen Q5–Q8, putuskan nasib salinan snapshot (Q9), kunci matriks versi kompatibel
+   compileSdk 33 + JDK 17 (D2) dan `namespace` AGP. Bukti server uji (G9) dan applicationId
+   (D1) sudah selesai pada audit QA 2026-12-29 — tidak perlu diulang.
 3. Baru setelah Fase 0 hijau, mulai Fase 1 (bootstrap). Tidak ada kode sebelum langkah 1–2.
 
 *Dokumen ini sengaja hanya berisi analisa dan rencana. Pembuatan kode dimulai pada
