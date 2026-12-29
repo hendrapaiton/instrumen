@@ -1,6 +1,6 @@
 # 00 — Analisa & Arsitektur Persiapan Klien Android
 
-> Status: **Desain persiapan disetujui untuk dijadikan acuan proyek eksternal** (belum implementasi kode)
+> Status: **Desain persiapan disetujui untuk dijadikan acuan proyek di repository ini** (belum implementasi kode; Fase 0 disinkronkan 2026-12-29 dengan ADR-0003)
 > Tanggal: 2026-12-28
 > Prasyarat baca: `docs/architecture/01-design.md`, `docs/01-api-contract.md`
 
@@ -15,9 +15,9 @@ Tujuan dokumen ini: menyiapkan **aplikasi Android native Kotlin** yang:
 - Menjadi klien lengkap untuk semua fungsi HTTP server `orkestra` (bukan sekadar chat UI).
 - Mengikuti **MVVM + Clean Architecture** dengan **Koin** sebagai DI dan **Room** sebagai database lokal.
 - Aman secara default: API key tidak bocor ke log/backup/database, tidak ada cleartext di release, tidak ada retry berbahaya untuk request generasi.
-- Bisa dikembangkan di **repository terpisah di luar `orkestra`** tanpa mengubah server dan tanpa membuat kode Android di repository ini.
+- Dikembangkan di **repository ini (`otodidak/`)**, terpisah dari repository server `orkestra` — tanpa mengubah server dan tanpa menambahkan kode Android ke repository `orkestra`.
 
-Dokumen ini adalah *design/preparation*, bukan rencana eksekusi kode di repo ini. Rencana pembuatan proyek Android eksternal ada di `03-external-project-roadmap.md`.
+Dokumen ini adalah *design/preparation*. Rencana eksekusi pembuatan proyek Android di repository ini ada di `03-external-project-roadmap.md`.
 
 ## 2. Goals, Non-Goals, Anti-Goals
 
@@ -54,7 +54,7 @@ Dokumen ini adalah *design/preparation*, bukan rencana eksekusi kode di repo ini
 | Constraint | Fakta server | Implikasi desain Android |
 |---|---|---|
 | Bind loopback-only | `server.bind` default `127.0.0.1:3000`; validasi menolak non-loopback | Tidak bisa diakses langsung lewat IP LAN. Gunakan emulator `10.0.2.2`, `adb reverse`, atau tunnel/reverse proxy di luar server. |
-| Dua profil terpisah | `chat` → model `pinned`; `embed` → model `pinned-embed`; proses terpisah, default biasanya port 3000/3001 | `ServerProfile` menyimpan dua base URL; fitur embeddings aktif hanya bila `embedBaseUrl` diisi. Endpoint chat di profil embed → `503 model_unavailable`; embeddings di profil chat → `503`. |
+| Dua profil terpisah | `chat` → model `pinned`; `embed` → model `pinned-embed`; proses terpisah, default biasanya port 3000/3001 | `ServerProfile` menyimpan dua base URL; fitur embeddings aktif hanya bila `embedBaseUrl` diisi. Endpoint chat di profil embed → `503 model_unavailable`; embeddings di profil chat → `503` untuk model `pinned-embed` (model lain → `404`). |
 | Auth API key | Format `llm_<env>_<8hex>.<43 base62>`; dibuat via `orkestra-admin key issue` (bukan HTTP) | Aplikasi tidak punya halaman registrasi/login API key. Pengguna menempelkan key dari CLI (atau provisioning QR di masa depan). Key disimpan aman di perangkat. |
 | Scope | `inference:chat` untuk chat/completions/responses; `models:read` untuk models/embeddings | Key default `inference:chat,models:read` cocok untuk semua fitur. UI harus menjelaskan 403 scope. |
 | Model allowlist | Key default allowlist `["pinned"]`; aplikasi memakai model dari `/v1/models`, bukan hardcode buta | Simpan model aktif per profil; validasi respons 403. Embeddings handler memeriksa model `pinned-embed` di handler, bukan allowlist. |
@@ -87,7 +87,7 @@ Dokumen ini adalah *design/preparation*, bukan rencana eksekusi kode di repo ini
 - Jaringan: OkHttp + Retrofit + kotlinx.serialization + `okhttp-sse` (atau streaming manual di atas OkHttp) untuk SSE.
 - Database: Room + KSP, skema diekspor, migrasi eksplisit.
 - Kredensial: Android Keystore (AES-GCM/Tink AEAD) + DataStore untuk ciphertext; **tidak** di Room.
-- Baseline SDK: `minSdk 26` (Android 8.0), `targetSdk`/`compileSdk` versi stabil terbaru saat bootstrap; versi library dipin di `gradle/libs.versions.toml` proyek eksternal. TLS 1.2+ tersedia di minSdk 26.
+- Baseline SDK (**terkunci D11**): `minSdk 26` (Android 8.0), `compileSdk`/`targetSdk` = **33**; versi library dipin di `gradle/libs.versions.toml` proyek ini sesuai matriks ADR-0003 (pasangan resmi compileSdk 33 + JDK 17). TLS 1.2+ tersedia di minSdk 26.
 
 ## 5. Arsitektur Sistem Android
 
@@ -136,7 +136,7 @@ Dokumen ini adalah *design/preparation*, bukan rencana eksekusi kode di repo ini
 ### 5.2 Struktur Modul Proyek Eksternal
 
 ```text
-otodidak/                      # repository terpisah (di luar orkestra)
+otodidak/                      # repository proyek ini (di luar repo server orkestra)
 ├── settings.gradle.kts
 ├── gradle/libs.versions.toml
 ├── app/
@@ -201,7 +201,7 @@ Masalah utama: rotasi layar, navigasi keluar, atau process death saat stream ber
 
 ### 5.5 Koin DI
 
-Rencana modul Koin (didefinisikan di proyek eksternal):
+Rencana modul Koin (didefinisikan di proyek ini):
 
 | Modul Koin | Isi | Scope |
 |---|---|---|
@@ -339,9 +339,9 @@ Server **menolak** bind non-loopback. Jadi skema koneksi yang didukung:
 
 | Isu | Rekomendasi default | Dampak bila diubah |
 |---|---|---|
-| Application ID & nama paket | Tentukan saat bootstrap proyek eksternal (mis. `id.otodidak.android`) | Signing, deep link, penyimpanan |
+| Application ID & nama paket | **Terkunci (D1): `applicationId = id.otodidak.android`**; `namespace` AGP ditetapkan saat bootstrap Fase 1 (default: samakan dengan `applicationId`) | Signing, deep link, penyimpanan |
 | UI toolkit | Jetpack Compose + Material 3 | XML Views mengubah struktur presentation |
-| Versi SDK/library | minSdk 26; compile/target SDK stabil terbaru; versi dipin di version catalog | Kompatibilitas perangkat & API |
+| Versi SDK/library | minSdk 26; **compile/target SDK 33 (D11)**; matriks versi ADR-0003, dipin di version catalog | Kompatibilitas perangkat & API |
 | OIDC/JWT client | Siapkan abstraksi; implementasi penuh hanya jika server dijalankan mode `jwt`/`both` | Menambah AppAuth, refresh token, Custom Tabs |
 | Enkripsi Room | Default DB privat + FBE OS; SQLCipher opsional | Kinerja, ukuran, kompleksitas migrasi |
 | Foreground service streaming | Tidak untuk v1 (generation ≤120 s); tambahkan bila perlu keandalan background | Notifikasi, izin `POST_NOTIFICATIONS`, lifecycle |
@@ -353,7 +353,7 @@ Server **menolak** bind non-loopback. Jadi skema koneksi yang didukung:
 
 - `docs/01-api-contract.md` — kontrak endpoint & auth client.
 - `docs/02-room-and-state-design.md` — skema Room, state, kredensial.
-- `docs/03-external-project-roadmap.md` — roadmap proyek Android eksternal.
+- `docs/03-external-project-roadmap.md` — roadmap proyek Android di repository ini.
 - `docs/04-tech-stack.md` — daftar lengkap tech stack, dependency, dan tooling proyek Android.
 - `docs/architecture/adr/0002-android-client-architecture.md` — ADR keputusan arsitektur klien Android.
 - `docs/architecture/01-design.md`, `docs/architecture/00-host-profile.md` — batasan server/host.

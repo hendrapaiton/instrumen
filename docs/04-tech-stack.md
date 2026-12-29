@@ -1,10 +1,10 @@
 # 04 — Tech Stack & Daftar Dependency Proyek Android
 
-> Status: **Spesifikasi tech stack untuk proyek Android eksternal** (belum implementasi kode)
+> Status: **Spesifikasi tech stack untuk proyek Android di repository ini** (belum implementasi kode; matriks versi Fase 0 di ADR-0003)
 > Tanggal: 2026-12-28
 > Acuan: `00-preparation-architecture.md` (arsitektur), `01-api-contract.md` (kontrak), `02-room-and-state-design.md` (data), `03-external-project-roadmap.md` (fase).
 
-Dokumen ini melengkapi dokumen arsitektur dengan daftar **seluruh komponen, library, tooling, dan constraint versi** yang akan dipakai proyek Android native Kotlin. Versi konkret ditetapkan saat bootstrap proyek eksternal dan dipin di `gradle/libs.versions.toml` (tidak memakai wildcard/`+`); dokumen ini menetapkan komponen dan batasannya agar tidak ada lagi yang belum diperhitungkan.
+Dokumen ini melengkapi dokumen arsitektur dengan daftar **seluruh komponen, library, tooling, dan constraint versi** yang akan dipakai proyek Android native Kotlin. Versi konkret ditetapkan saat bootstrap proyek di repository ini (matriks Fase 0: ADR-0003) dan dipin di `gradle/libs.versions.toml` (tidak memakai wildcard/`+`); dokumen ini menetapkan komponen dan batasannya agar tidak ada lagi yang belum diperhitungkan.
 
 ---
 
@@ -12,17 +12,17 @@ Dokumen ini melengkapi dokumen arsitektur dengan daftar **seluruh komponen, libr
 
 | Komponen | Pilihan | Keterangan |
 |---|---|---|
-| Bahasa | **Kotlin** (versi stabil saat bootstrap) | Tanpa Java kecuali generated code (Room/KSP). |
+| Bahasa | **Kotlin 1.9.22** (terkunci ADR-0003) | Tanpa Java kecuali generated code (Room/KSP). |
 | Build system | **Gradle Kotlin DSL** + version catalog `gradle/libs.versions.toml` + Gradle wrapper dipin | Semua dependency & plugin lewat catalog; tanpa versi dinamis. |
-| Android Gradle Plugin (AGP) | Versi stabil saat bootstrap, kompatibel dengan Kotlin & Compose Compiler yang dipilih | Catat pasangan AGP/Kotlin/Gradle di README repo Android. |
-| JDK | JDK 17 atau 21 LTS sesuai kebutuhan AGP (pin di toolchain) | JVM target Kotlin/Java disamakan; hindari campuran target. |
-| SDK | `minSdk = 26`, `compileSdk`/`targetSdk` stabil terbaru saat bootstrap | API 26 memberi `java.time`, TLS 1.2+, Keystore AES-GCM. |
+| Android Gradle Plugin (AGP) | **8.2.2** dengan Gradle wrapper **8.2.1** (terkunci ADR-0003) | Catat pasangan AGP/Kotlin/Gradle di README repo ini. |
+| JDK | **JDK 17** (17.0.21.1 terinstal di host; JDK 21 tidak terinstal dan tidak dipakai) | JVM target Kotlin/Java disamakan (17); hindari campuran target. |
+| SDK | `minSdk = 26`, **`compileSdk`/`targetSdk` = 33** (terkunci D11) | API 26 memberi `java.time`, TLS 1.2+, Keystore AES-GCM; platform/system-image API 33 sudah terinstal. |
 | Annotation processing | **KSP** (bukan KAPT) untuk Room; plugin kotlinx.serialization untuk serializer | KSP lebih cepat dan sesuai Room modern. |
 | Serialization | Plugin `kotlinx.serialization` + `kotlinx-serialization-json` | Runtime JSON: `Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = false }`. |
-| Compose Compiler | Plugin Compose Compiler sesuai versi Kotlin | Jangan hardcode versi compiler terpisah dari plugin. |
+| Compose Compiler | `kotlinCompilerExtensionVersion = **1.5.10**` untuk Kotlin 1.9.22 (terkunci ADR-0003) | Jangan hardcode versi compiler terpisah dari pasangan Kotlin-nya. |
 | Minify/optimasi | R8/ProGuard `isMinifyEnabled = true`, `isShrinkResources = true` untuk release | Aturan keep untuk serializer `@Serializable`, Retrofit interface, dan metadata reflection yang diperlukan. |
 | Packaging | Android App Bundle (`bundleRelease`) untuk distribusi; APK hanya debug/internal | Signing key di luar repo. |
-| Reproducibility | Gradle dependency locking/verification (opsional tapi disarankan), commit `libs.versions.toml`, wrapper, dan lockfile | `scripts` bukan bagian repo `orkestra`. |
+| Reproducibility | Gradle dependency locking/verification (opsional tapi disarankan), commit `libs.versions.toml`, wrapper, dan lockfile | `scripts` bukan bagian repo server `orkestra`. |
 
 **Konstrain kompatibilitas yang harus dicek saat bootstrap:** AGP ↔ Gradle ↔ Kotlin ↔ Compose Compiler ↔ KSP ↔ Room; JDK ↔ AGP. Jangan menaikkan salah satunya tanpa menjalankan seluruh gerbang CI.
 
@@ -92,7 +92,7 @@ Dokumen ini melengkapi dokumen arsitektur dengan daftar **seluruh komponen, libr
 | Kebutuhan | Artifact / Komponen | Keterangan |
 |---|---|---|
 | HTTP client | `com.squareup.okhttp3:okhttp` | Satu base client + turunan timeout JSON/SSE; HTTP/2 & TLS default. |
-| SSE | `com.squareup.okhttp3:okhttp-sse` (atau parser SSE manual di atas `Call`/`ResponseBody` bila kontrol lebih dibutuhkan) | Wajib mendukung header `Authorization`, parsing chunk mentah, komentar keep-alive, `event: error`, `[DONE]`. Pilihan final dicatat di ADR repo Android. |
+| SSE | `com.squareup.okhttp3:okhttp-sse` (atau parser SSE manual di atas `Call`/`ResponseBody` bila kontrol lebih dibutuhkan) | Wajib mendukung header `Authorization`, parsing chunk mentah, komentar keep-alive, `event: error`, `[DONE]`. Pilihan final dicatat di ADR repo ini. |
 | REST | `com.squareup.retrofit2:retrofit` + `retrofit2-kotlinx-serialization-converter` (atau converter bawaan sesuai versi Retrofit) | Hanya endpoint unary JSON; SSE tidak lewat Retrofit jika memakai `EventSource`. |
 | JSON | `org.jetbrains.kotlinx:kotlinx-serialization-json` | DTO `@Serializable`; polymorphic serializer untuk `prompt`/`stop`/`input` string|array; `JsonElement` untuk schema/arguments. |
 | Logging debug | `com.squareup.okhttp3:logging-interceptor` **hanya debug** | Level `BASIC`/`HEADERS` + `redactHeader("Authorization")`, `redactHeader("X-API-Key")`, tanpa `BODY`. |
@@ -138,7 +138,7 @@ Dokumen ini melengkapi dokumen arsitektur dengan daftar **seluruh komponen, libr
 | WorkManager | `androidx.work:work-testing` | Test worker retensi. |
 | Assertion | `com.google.truth:truth` (opsional) atau JUnit assertions | Pilih salah satu konsisten; Truth memudahkan pesan error. |
 | Approval/snapshot | Tidak wajib; snapshot JSON/SSE dapat berupa file fixture + assert struktur | Hindari library snapshot berat. |
-| UI device test | Gradle Managed Device atau emulator CI | Minimal API 26 dan API terbaru untuk gerbang rilis. |
+| UI device test | Emulator CI/host (AVD API 33 per D11) | Gerbang lokal = API 33; API 26/lainnya hanya bila AVD tambahan tersedia — bukan syarat build. |
 | Static analysis | Android Lint, detekt, ktlint (atau Spotless) | Dijalankan di CI bersama test. |
 
 ---
@@ -151,7 +151,7 @@ Dokumen ini melengkapi dokumen arsitektur dengan daftar **seluruh komponen, libr
 | Format & lint | `ktlint` + `detekt` (atau `spotless` wrapper) | Aturan sama dengan `orkestra`? Tidak wajib; yang penting konsisten dan gagal pada pelanggaran. |
 | Version catalog | `gradle/libs.versions.toml` | Semua versi plugin/library dipin di sini. |
 | Secret signing | `keystore.properties`/environment CI, di luar Git | `.gitignore` wajib mencakup file signing. |
-| Dokumentasi repo Android | `README.md`, `docs/architecture.md`, `docs/acceptance/` | Mencatat commit SHA `orkestra` saat sinkronisasi kontrak dan bukti uji. |
+| Dokumentasi repo ini | `README.md`, `docs/architecture.md`, `docs/acceptance/` | Mencatat commit SHA `orkestra` saat sinkronisasi kontrak dan bukti uji. |
 | Crash/analytics | Tidak ada di v1; jika ditambahkan nanti: opt-in, tanpa PII/secret/prompt | Bukan dependency dasar. |
 
 ---
@@ -207,6 +207,6 @@ Dokumen ini melengkapi dokumen arsitektur dengan daftar **seluruh komponen, libr
 
 ## 12. Catatan Sinkronisasi
 
-- Dokumen ini melengkapi `00-preparation-architecture.md` §4–§5 dan `03-external-project-roadmap.md` §2; bila tim memilih library berbeda saat bootstrap, catat keputusan + alasan di ADR repo Android dan perbarui tabel di sini agar tidak ada dependency "liar".
+- Dokumen ini melengkapi `00-preparation-architecture.md` §4–§5 dan `03-external-project-roadmap.md` §2; bila tim memilih library berbeda saat bootstrap, catat keputusan + alasan di ADR repo ini (`docs/adr/`, mulai ADR-0003) dan perbarui tabel di sini agar tidak ada dependency "liar".
 - Penambahan dependency baru wajib melalui review: cek lisensi, ukuran, maintenance, izin, dan dampak keamanan; tambahkan ke version catalog dan daftar ini.
-- Semua versi library/plugin dipin di repo Android; dokumen `orkestra` tidak menetapkan nomor versi agar tidak cepat kedaluwarsa.
+- Semua versi library/plugin dipin di repo ini sesuai ADR-0003; dokumen server `orkestra` di luar repo ini tidak menetapkan nomor versi Android. Bila matriks harus berubah, catat ADR baru di `docs/adr/` repo ini.

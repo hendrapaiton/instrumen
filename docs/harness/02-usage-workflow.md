@@ -3,7 +3,7 @@
 > Tanggal: 2026-12-28
 > Bahasa: Indonesia; identifier/perintah/kode: Inggris.
 > Lingkungan acuan: WSL2 Arch Linux, working directory `/root/rustopia/orkestra`, toolchain Rust `1.100.1` (pinned di `rust-toolchain.toml`), CPU-only (Candle CPU).
-> Repository: `/root/rustopia/orkestra` (diakses dari Windows sebagai `\\wsl.localhost\archlinux\root\orkestra`).
+> Repository: `/root/rustopia/orkestra` (diakses dari Windows sebagai `\\wsl.localhost\archlinux\root\rustopia\orkestra`).
 
 Dokumen ini adalah panduan praktis **dari nol sampai server siap dipakai dan teruji**, disusun berdasarkan implementasi aktual dan hasil pengujian nyata:
 

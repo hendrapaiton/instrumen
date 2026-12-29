@@ -1,6 +1,6 @@
 # 01 — Kontrak API & Auth Client untuk Aplikasi Android
 
-> Status: **Kontrak acuan untuk proyek Android eksternal** (diturunkan dari kode server aktual per 2026-12-28)
+> Status: **Kontrak acuan untuk proyek Android di repository ini** (diturunkan dari kode server aktual per 2026-12-28; terverifikasi ulang terhadap HEAD server `f98b751` pada 2026-12-29)
 > Bahasa: Indonesia; nama field/endpoint/kode: Inggris.
 > Dokumen terkait: `00-preparation-architecture.md`, `02-room-and-state-design.md`, `03-external-project-roadmap.md`.
 
@@ -22,7 +22,7 @@ Dokumen ini adalah sumber kebenaran sisi klien untuk semua endpoint HTTP **orkes
 | Header kuota (route ber-scope) | `x-ratelimit-remaining` (sisa request per menit setelah request ini), `x-ratelimit-reset` (detik menuju reset jendela menit). Saat `429` juga ada `retry-after`. |
 | Tanpa cookie/session/CSRF | Aplikasi native tidak memakai cookie; jangan menambahkan `Cookie`. CORS tidak relevan untuk OkHttp native. |
 | Batas body | Default **262.144 byte (256 KiB)**. Melebihi batas → `413` dengan body **non-envelope** (plain text dari layer limit). |
-| Timeout | Middleware request timeout **120 s**; bila terlampaui respons `408` dengan body kosong/non-envelope. Timeout generate internal (default 120 s) pada JSON chat → `429 rate_limit_exceeded` dengan `Retry-After: 1` (lihat §6.4). Streaming SSE tidak diputus middleware karena header sudah terkirim; batas dijaga oleh timeout generate server + watchdog klien. |
+| Timeout | Middleware request timeout **120 s**; bila terlampaui respons `408` dengan body kosong/non-envelope. Timeout generate internal (default 120 s) pada JSON chat → `429 rate_limit_exceeded` dengan `Retry-After: 1` (lihat §6.5). Streaming SSE tidak diputus middleware karena header sudah terkirim; batas dijaga oleh timeout generate server + watchdog klien. (Rujukan timeout generate: §6.5.) |
 | Keep-alive SSE | Server mengirim komentar keep-alive setiap **10 s** selama stream terbuka. Read timeout OkHttp disarankan ≥ 30 s. |
 | ID | Anggap `id` (`chatcmpl-*`, `resp_*`, `call_*`) sebagai string opaque; jangan parsing format. |
 
@@ -123,7 +123,7 @@ Orkestra tidak mengeluarkan token. Token diterbitkan identity provider eksternal
 }
 ```
 
-**Peringatan:** field `resource` saat ini berformat `http://{model_id}` dan **bukan** base URL API. Jangan dipakai untuk request. Gunakan `authorization_servers`/`audience` sebagai petunjuk konfigurasi; konfigurasikan issuer, audience, token endpoint, dan client ID secara manual di profil.
+**Peringatan:** field `resource` saat ini berformat `http://{model_id}` dan **bukan** base URL API. Jangan dipakai untuk request. Gunakan `authorization_servers`/`audience` sebagai petunjuk konfigurasi; konfigurasikan issuer, audience, token endpoint, dan client ID secara manual di profil. Nilai `audience` pada contoh di atas (`orkestra-api`) bersifat ilustratif: di server, audience JWT adalah **konfigurasi** (default kosong; wajib diisi untuk mode `jwt`/`both`) — jangan hardcode di klien. (Klarifikasi QA 2026-12-29, m1.)
 
 #### Rencana klien Android untuk JWT (opsional, fase lanjut)
 
@@ -138,7 +138,7 @@ Orkestra tidak mengeluarkan token. Token diterbitkan identity provider eksternal
 | Tidak ada header credential | 401 | `invalid_api_key` | `invalid_request_error` | Termasuk credential di query string saja. |
 | Key malformed / prefix tidak dikenal / secret salah / expired / revoked / JWT invalid | 401 | `invalid_api_key` | `invalid_request_error` | Pesan selalu `"invalid authentication credentials"`; tidak ada bocoran detail. |
 | Scope tidak cukup | 403 | `insufficient_scope` | `invalid_request_error` | Pesan `"insufficient permissions"`. |
-| Model chat tidak ada di `model_allowlist` key | 403 | `insufficient_scope` | `invalid_request_error` | Non-streaming JSON; streaming → error event SSE (lihat §6.4). |
+| Model chat tidak ada di `model_allowlist` key | 403 | `insufficient_scope` | `invalid_request_error` | Non-streaming JSON; streaming → error event SSE (lihat §6.5). |
 | Model tidak dikenal / bukan model pinned | 404 | `not_found` | `invalid_request_error` | Chat JSON; streaming → error event SSE. |
 | Resource milik tenant lain (`GET/cancel /v1/responses/{id}`) | 404 | `not_found` | `invalid_request_error` | Sengaja `404`, bukan `403`. |
 | Key valid tapi kuota habis | 429 | `rate_limit_exceeded` | `rate_limit_error` | Plus `Retry-After`, `X-RateLimit-Remaining: 0`, `X-RateLimit-Reset`. |
@@ -719,4 +719,4 @@ Aturan DTO:
 - `temperature`/`top_p`/`repetition_penalty` gunakan `Float`/`Double`; NaN/Inf tetap harus dicegah di validasi use case sebelum serialisasi (JSON tidak mengenal NaN).
 - `FinishReason` sebagai enum dengan fallback unknown (server dapat menambah nilai di masa depan).
 
-Kontrak ini harus dicerminkan oleh fixture MockWebServer dan test kontrak di proyek Android eksternal (lihat `03-external-project-roadmap.md`).
+Kontrak ini harus dicerminkan oleh fixture MockWebServer dan test kontrak di proyek Android repository ini (lihat `03-external-project-roadmap.md`).

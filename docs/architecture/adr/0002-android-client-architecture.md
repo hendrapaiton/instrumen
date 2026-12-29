@@ -3,7 +3,7 @@
 - Status: Diterima (2026-12-28)
 - Konteks: `docs/00-preparation-architecture.md`, `docs/01-api-contract.md`, `docs/02-room-and-state-design.md`, `docs/03-external-project-roadmap.md`
 - Provenance: salinan dari repo server per sinkronisasi 2026-12-28 (SHA server `ae3b2648d3e171f3d89c4f71dda6c7b43d289dd8`); hanya path konteks lokal yang disesuaikan.
-- Lingkup: keputusan desain untuk proyek Android **terpisah di luar repository `orkestra`**; tidak ada kode Android yang ditambahkan ke repo ini.
+- Lingkup: keputusan desain untuk proyek Android di **repository `otodidak`** (terpisah dari repository server `orkestra`); tidak ada kode Android yang ditambahkan ke repo server. (Framing disesuaikan saat Fase 0 repo klien, 2026-12-29; keputusan teknis tidak berubah.)
 
 ## Konteks
 
@@ -17,7 +17,7 @@ Diperlukan klien Android native Kotlin yang aman, lengkap, dan dapat diuji, tanp
 
 ## Keputusan
 
-1. **Proyek Android di repository terpisah**, dibangun dengan Kotlin + Jetpack Compose + Material 3 + Navigation Compose; `minSdk 26`; versi library dipin di version catalog. Repository `orkestra` hanya menyimpan dokumentasi persiapan (folder `docs/` di workspace klien ini adalah salinannya, dan ADR ini).
+1. **Proyek Android di repository `otodidak`** (terpisah dari repo server), dibangun dengan Kotlin + Jetpack Compose + Material 3 + Navigation Compose; `minSdk 26`, `compileSdk`/`targetSdk` **33** (D11; JDK 17), matriks versi di ADR-0003 repo klien dan dipin di version catalog. Repository `orkestra` hanya menyimpan dokumentasi persiapan server (folder `docs/` di workspace klien ini adalah salinannya, dan ADR ini).
 2. **Arsitektur modular MVVM + Clean (UDF)**: `app` + `core:{common,model,network,database,datastore,designsystem}` + `feature:{connections,chat,responses,completions,embeddings,models,diagnostics}`. Batas `presentation → domain ← data`; `core:model` murni Kotlin; DTO/entity tidak bocor ke domain/presentation.
 3. **DI Koin** (`single` untuk scope aplikasi, `factory` untuk use case, `viewModelOf` untuk ViewModel) dengan constructor injection; `ApiClientFactory` meng-cache Retrofit per base URL + kredensial dan di-invalidasi saat profil/kredensial berubah.
 4. **Local-first dengan Room** (plus KSP, `exportSchema = true`, migrasi eksplisit tanpa destructive fallback di release). Tabel: profil server, metadata kredensial, cache model, percakapan, pesan, definisi tool, tool call, usage event, snapshot kuota, record Responses, riwayat embedding (opt-in), completion run (opt-in).

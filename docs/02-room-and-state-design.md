@@ -1,10 +1,10 @@
 # 02 — Desain Room, State Streaming, dan Penyimpanan Kredensial
 
-> Status: **Desain data & state untuk proyek Android eksternal** (belum implementasi kode)
+> Status: **Desain data & state untuk proyek Android di repository ini** (belum implementasi kode)
 > Tanggal: 2026-12-28
 > Acuan: `01-api-contract.md` (kontrak server), `00-preparation-architecture.md` (arsitektur & modul).
 
-Dokumen ini merancang database lokal Room, state streaming/UDF, penyimpanan kredensial aman, pemetaan error, dan siklus hidup data di aplikasi Android. Semua nama tabel/kolom/tipe di bawah adalah spesifikasi untuk dibuat di repository Android eksternal; tidak ada kode Android yang ditambahkan ke repository `orkestra`.
+Dokumen ini merancang database lokal Room, state streaming/UDF, penyimpanan kredensial aman, pemetaan error, dan siklus hidup data di aplikasi Android. Semua nama tabel/kolom/tipe di bawah adalah spesifikasi untuk dibuat di repository ini; tidak ada kode Android yang ditambahkan ke repository server `orkestra`.
 
 ---
 
@@ -527,7 +527,7 @@ Prinsip:
 
 ### 9.1 Migrasi Room
 
-- Versi awal `version = 1`; `exportSchema = true`; file skema di-commit di repo Android.
+- Versi awal `version = 1`; `exportSchema = true`; file skema di-commit di repo ini.
 - Setiap perubahan skema menambah `version` dan `Migration(n, n+1)` eksplisit; **jangan** memakai `fallbackToDestructiveMigration` di release (boleh hanya di debug bila disepakati, tetapi lebih baik tidak).
 - Uji migrasi dengan `MigrationTestHelper` pada skema ekspor; uji data seed (percakapan + tool call + usage) bertahan setelah migrasi.
 - Indeks/FK ditambahkan lewat migrasi (SQLite memerlukan recreate table untuk perubahan FK; Room `@Entity` baru + migration SQL).

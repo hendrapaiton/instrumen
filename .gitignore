@@ -17,3 +17,9 @@ local.properties
 captures/
 .externalNativeBuild/
 .cxx/
+
+# Signing (wajib di luar Git, docs/03 §2)
+*.keystore
+*.jks
+keystore.properties
+google-services.json

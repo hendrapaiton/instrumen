@@ -20,7 +20,7 @@ Dicatat: 2026-12-26. Semua pengembangan, build, test, dan demo inference dilakuk
 | Disk WSL | 953 GB bebas (`/dev/sdd`) | Ruang cache model & build artifacts tidak menjadi masalah. |
 | Toolchain | `rustup` ada di `/usr/bin/rustup`, **belum ada toolchain terpasang** | Perlu `rustup default stable` (≥1.94; rekomendasi pin 1.100.x) sebelum build di WSL. |
 | Tool lain | `git`, `curl`, `pkg-config` tersedia | Cukup untuk build Candle CPU + `rustls`. |
-| Workspace | `/root/rustopia/orkestra` (diakses Windows sbg `\\wsl.localhost\archlinux\root\orkestra`) | Build**kan di dalam WSL**, bukan lewat UNC path dari Windows, agar inkonsistensi path/permisi & performa 9P tidak mengganggu. |
+| Workspace | `/root/rustopia/orkestra` (diakses Windows sbg `\\wsl.localhost\archlinux\root\rustopia\orkestra`) | Build**kan di dalam WSL**, bukan lewat UNC path dari Windows, agar inkonsistensi path/permisi & performa 9P tidak mengganggu. |
 
 ## Toolchain Windows (pembanding)
 

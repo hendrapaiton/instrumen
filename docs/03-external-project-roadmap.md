@@ -1,10 +1,10 @@
-# 03 — Roadmap Proyek Android Eksternal & Kriteria Penerimaan
+# 03 — Roadmap Proyek Android di Repository Ini & Kriteria Penerimaan
 
-> Status: **Rencana implementasi untuk repository Android terpisah** (bukan rencana perubahan di repo `orkestra`)
+> Status: **Rencana implementasi untuk repository Android ini (`otodidak/`)** (bukan rencana perubahan di repo server `orkestra`); Fase 0 disinkronkan 2026-12-29 dengan ADR-0003
 > Tanggal: 2026-12-28
 > Acuan: `00-preparation-architecture.md`, `01-api-contract.md`, `02-room-and-state-design.md`, ADR-0002.
 
-Dokumen ini adalah panduan eksekusi bagi tim yang akan membuat aplikasi Android native Kotlin di **repository baru di luar `orkestra`** (selanjutnya disebut proyek Android). Tidak ada kode Gradle/Kotlin yang ditambahkan ke `orkestra`; server tetap apa adanya.
+Dokumen ini adalah panduan eksekusi bagi tim yang akan membuat aplikasi Android native Kotlin di **repository ini** (selanjutnya disebut proyek Android). Tidak ada kode Gradle/Kotlin yang ditambahkan ke repo server `orkestra`; server tetap apa adanya.
 
 ---
 
@@ -18,16 +18,16 @@ Dokumen ini adalah panduan eksekusi bagi tim yang akan membuat aplikasi Android 
 
 | Kebutuhan | Keterangan |
 |---|---|
-| Android Studio stabil terkini | JDK bawaan Studio (atau JDK 17/21 LTS sesuai AGP terpilih) untuk build Gradle. |
-| Android SDK | Platform sesuai `compileSdk` yang dipilih; emulator API 26+ (disarankan API terbaru untuk uji modern) dan minimal satu perangkat/emulator untuk uji Keystore. |
-| Git & akses repository baru | Repository Android terpisah; `orkestra` hanya sumber dokumen kontrak. |
+| Tooling pengembangan (D10) | **Tanpa Android Studio** — CLI-only (VS Code + JDK 17 terinstal untuk build Gradle wrapper); verifikasi UI lewat emulator, tanpa Compose Preview. |
+| Android SDK (D11) | `compileSdk`/`targetSdk` = **33**, `minSdk` 26 — platform & system-image API 33 yang sudah terinstal; AVD API 33 (`androbalap_api33`) untuk uji Keystore & instrumented test. Tidak ada unduhan platform terbaru. |
+| Git & repository proyek | Repository ini (`otodidak/`, branch `main`) **adalah** repo proyek Android; tidak ada repo baru. Hosting remote + CI dipilih di Fase 0 (D9). `orkestra` hanya sumber dokumen kontrak. |
 | Akses ke server Orkestra | Build server di WSL/host (lihat §8) atau instance lab; API key dibuat via `orkestra-admin key issue`. |
 | Alat opsional | `adb` (reverse port), `curl`, `python3` untuk smoke test server; tidak wajib untuk CI unit. |
 
 **Konvensi proyek Android:**
 
-- Package/Application ID diusulkan `id.otodidak.android` (keputusan final saat bootstrap; tidak boleh diubah setelah rilis tanpa migrasi).
-- `minSdk 26`; `compileSdk`/`targetSdk` versi stabil terbaru saat bootstrap; semua versi library dipin di `gradle/libs.versions.toml` (version catalog), tanpa wildcard/`+`.
+- Package/`applicationId` **terkunci `id.otodidak.android`** (D1, 2026-12-29); `namespace` AGP ditetapkan saat bootstrap (default: samakan dengan `applicationId`). `applicationId` tidak boleh diubah setelah rilis tanpa migrasi.
+- `minSdk 26`; `compileSdk`/`targetSdk` **33** (terkunci D11); matriks versi persis di ADR-0003 (hanya pasangan resmi compileSdk 33 + JDK 17), semua versi dipin di `gradle/libs.versions.toml` (version catalog), tanpa wildcard/`+`.
 - Bahasa kode & identifier: Inggris; teks UI: Indonesia (resource `strings.xml`, siap dilokalkan).
 - Kode Kotlin mengikuti konvensi Android modern (coroutines/Flow, immutable state, tanpa `GlobalScope`, tanpa akses jaringan di main thread).
 
@@ -35,7 +35,7 @@ Dokumen ini adalah panduan eksekusi bagi tim yang akan membuat aplikasi Android 
 
 ## 2. Checklist Bootstrap Repository Android
 
-- [ ] Buat repository Git baru (mis. `otodidak`), branch protection untuk `main`, README berisi cara koneksi ke server loopback (`10.0.2.2`/`adb reverse`) dan cara mendapat API key.
+- [x] Repository Git proyek sudah ada di folder ini (`otodidak/`, branch `main`). Tetapkan hosting remote (GitHub/GitLab) + branch protection untuk `main` (D9) dan buat README berisi cara koneksi ke server loopback (`10.0.2.2`/`adb reverse`) dan cara mendapat API key.
 - [ ] Inisialisasi proyek Gradle Kotlin DSL: `settings.gradle.kts`, `build.gradle.kts` root, `gradle/libs.versions.toml`, Gradle wrapper dipin, `.gitignore` (`local.properties`, `*.keystore`, `*.jks`, `keystore.properties`, `google-services.json` bila ada).
 - [ ] Modul sesuai `00-preparation-architecture.md` §5.2:
   - `app` (composition root, navigasi, Koin start, `GenerationCoordinator`, tema).
@@ -52,7 +52,7 @@ Dokumen ini adalah panduan eksekusi bagi tim yang akan membuat aplikasi Android 
   - `network_security_config.xml`: release `cleartextTrafficPermitted="false"`; debug cleartext hanya domain/host lokal yang diizinkan (`10.0.2.2`, `127.0.0.1`, `localhost`; tambahkan host lab secara eksplisit). Jangan `usesCleartextTraffic="true"` di manifest release.
   - Layar input kredensial memakai `FLAG_SECURE`; screenshot/recent-apps merah untuk layar tersebut.
 - [ ] CI awal (GitHub Actions/GitLab CI): jalankan `assembleDebug`, `testDebugUnitTest`, `lintDebug`, `detekt`, `ktlintCheck`, dan `assembleRelease` (tanpa signing produksi) pada setiap PR. Instrumented test dijadwalkan di emulator/managed device.
-- [ ] Dokumentasi arsitektur singkat di repo Android: struktur modul, aturan dependensi, cara menambah endpoint/fixture, dan tautan ke dokumen `orkestra` sebagai sumber kontrak (commit SHA `orkestra` dicatat saat sinkronisasi fixture).
+- [ ] Dokumentasi arsitektur singkat di repo ini: struktur modul, aturan dependensi, cara menambah endpoint/fixture, dan tautan ke dokumen `orkestra` sebagai sumber kontrak (commit SHA `orkestra` dicatat saat sinkronisasi fixture).
 
 ---
 
@@ -66,7 +66,7 @@ Setiap fase selesai hanya jika **semua kriteria selesai (DoD)** terpenuhi dan te
 
 **DoD:**
 - `assembleDebug`, `assembleRelease`, `testDebugUnitTest`, `lintDebug`, `detekt`, `ktlintCheck` lulus di CI.
-- Aplikasi terbuka di emulator API 26+ dan API terbaru.
+- Aplikasi terbuka di emulator API 33 (AVD host per D11).
 - Test unit `checkModules`/`verify()` Koin lulus (modul kosong/graph dasar).
 - Konfigurasi backup/network security terverifikasi (release tidak mengizinkan cleartext; file backup rules ada).
 
@@ -164,12 +164,12 @@ Setiap fase selesai hanya jika **semua kriteria selesai (DoD)** terpenuhi dan te
 **Aktivitas:**
 - WorkManager pembersihan retensi (`response_records` kedaluwarsa, `usage_events`, embedding/completion opt-in, credential yatim); aksi hapus riwayat/per data; export/impor opsional (tanpa secret).
 - Audit keamanan: R8/ProGuard serializer, `FLAG_SECURE` pada input key, tidak ada log sensitif, tidak ada cleartext release, `allowBackup=false`/rules, dependency review (tanpa wildcard), pengecekan izin aplikasi minimal.
-- Dokumentasi repo Android: setup server Orkestra, `adb reverse`, contoh `orkestra-admin key issue`, cara menjalankan fixture contract test, dan batasan yang diketahui (JWT belum penuh, background limit, tool calling khusus streaming, dll.).
-- Uji penerimaan end-to-end terhadap server nyata (lihat §8–§9) dan catat bukti di repo Android (bukan di repo `orkestra`).
+- Dokumentasi repo ini: setup server Orkestra, `adb reverse`, contoh `orkestra-admin key issue`, cara menjalankan fixture contract test, dan batasan yang diketahui (JWT belum penuh, background limit, tool calling khusus streaming, dll.).
+- Uji penerimaan end-to-end terhadap server nyata (lihat §7–§8) dan catat bukti di folder `docs/acceptance/` repo ini.
 
 **DoD:**
 - Seluruh gerbang Fase P0–P6 tetap hijau; CI release build lulus.
-- Seluruh kriteria penerimaan §9 terpenuhi dan didokumentasikan.
+- Seluruh kriteria penerimaan §7 terpenuhi dan didokumentasikan.
 - Tidak ada temuan keamanan terbuka kategori tinggi (secret bocor, cleartext release, retry POST generasi, crash parser error/SSE).
 
 ---
@@ -196,7 +196,7 @@ Setiap fase selesai hanya jika **semua kriteria selesai (DoD)** terpenuhi dan te
 
 ## 5. Strategi Fixture & MockWebServer
 
-Fixture disimpan di repo Android (`core/network/src/test/resources/contract/`) dan **disinkronkan dari kontrak `01-api-contract.md`**; setiap perubahan kode server yang memengaruhi API wajib memperbarui `01-api-contract.md` lalu fixture/test Android.
+Fixture disimpan di repo ini (`core/network/src/test/resources/contract/`) dan **disinkronkan dari kontrak `01-api-contract.md`**; setiap perubahan kode server yang memengaruhi API wajib memperbarui `01-api-contract.md` lalu fixture/test Android.
 
 | Kelompok fixture | Isi minimum |
 |---|---|
@@ -228,7 +228,7 @@ Aturan fixture:
 | Build release (R8) | `./gradlew assembleRelease` dengan signing dummy/CI | Setiap PR atau nightly |
 | Instrumented test | `./gradlew connectedDebugAndroidTest` di emulator/managed device | Nightly/manual sebelum rilis |
 | Dependency review | Gradle dependency locking/verification, review pembaruan library, tanpa wildcard | Setiap PR dependensi |
-| Contract sync | Daftar endpoint di test vs `01-api-contract.md`; catat commit SHA `orkestra` di repo Android | Saat server berubah |
+| Contract sync | Daftar endpoint di test vs `01-api-contract.md`; catat commit SHA `orkestra` di repo ini | Saat server berubah |
 
 Rekomendasi review PR: perubahan DTO/endpoint wajib disertai fixture + test kontrak; perubahan skema Room wajib disertai kenaikan versi + migration test.
 
@@ -236,7 +236,7 @@ Rekomendasi review PR: perubahan DTO/endpoint wajib disertai fixture + test kont
 
 ## 7. Kriteria Penerimaan (Definition of Done Proyek Eksternal)
 
-Aplikasi dinyatakan siap untuk uji lab/v1 jika semua kriteria berikut terverifikasi (dengan bukti log/test di repo Android):
+Aplikasi dinyatakan siap untuk uji lab/v1 jika semua kriteria berikut terverifikasi (dengan bukti log/test di repo ini):
 
 **A. Kelengkapan fungsi**
 1. Semua endpoint di `01-api-contract.md` §5 yang relevan dapat diakses dari aplikasi: health/ready, models list/detail, chat JSON & SSE, structured output, tool calling streaming, completions JSON & SSE, responses create/get/cancel (JSON & SSE), embeddings float/base64, diagnostics metrics (developer mode), metadata OAuth (mode JWT).
@@ -261,9 +261,9 @@ Aplikasi dinyatakan siap untuk uji lab/v1 jika semua kriteria berikut terverifik
 14. `usage` null/tidak tersedia tidak ditampilkan sebagai `0`; dashboard usage lokal memberi label estimasi; kuota server tidak diasumsikan persisten.
 
 **E. Kualitas & operasional**
-15. CI hijau: `assembleDebug`, `testDebugUnitTest`, `lintDebug`, `detekt`, `ktlintCheck`, `assembleRelease`; instrumented test lulus di minimal satu emulator (API 26 dan API terbaru).
+15. CI hijau: `assembleDebug`, `testDebugUnitTest`, `lintDebug`, `detekt`, `ktlintCheck`, `assembleRelease`; instrumented test lulus di emulator API 33 (AVD host per D11; emulator API 26/lainnya hanya bila tersedia, bukan syarat).
 16. Koin `verify()` lulus; tidak ada service locator di ViewModel/domain; batas dependensi modul dihormati (tidak ada import DTO/entity Room di presentation/domain).
-17. Uji end-to-end terhadap server Orkestra nyata (chat + embed) lulus dan buktinya dicatat di repo Android (§8).
+17. Uji end-to-end terhadap server Orkestra nyata (chat + embed) lulus dan buktinya dicatat di repo ini (§8).
 
 ---
 
@@ -337,7 +337,7 @@ Catatan:
 | 11 | Restart server saat aplikasi membuka Responses lama → GET `404` → record lokal ditandai kedaluwarsa; riwayat chat tetap ada | screenshot status |
 | 12 | Process death saat streaming (kill app) → buka lagi → pesan ditandai `INTERRUPTED`, tidak ada request duplikat | log startup recovery |
 
-Bukti uji integrasi disimpan di repo Android (mis. `docs/acceptance/`); dokumen di repo `orkestra` tidak perlu diubah kecuali ada temuan kontrak yang harus dikoreksi di `01-api-contract.md`.
+Bukti uji integrasi disimpan di repo ini (mis. `docs/acceptance/`); dokumen di repo `orkestra` tidak perlu diubah kecuali ada temuan kontrak yang harus dikoreksi di `01-api-contract.md`.
 
 ---
 
