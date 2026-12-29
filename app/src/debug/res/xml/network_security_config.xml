@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug only: cleartext hanya untuk host lokal pengembangan.
+  Di Linux/apksim app sehost dengan server WSL sehingga 127.0.0.1 adalah jalur utama;
+  10.0.2.2/localhost dipertahankan untuk fallback emulator Windows. Jangan pernah
+  memakai berkas ini di release.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <system />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

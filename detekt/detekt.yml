@@ -1,0 +1,12 @@
+# Konfigurasi detekt repo ini (di atas default bawaan plugin).
+# Satu-satunya pengecualian bawaan P0: nama fungsi @Composable mengikuti
+# konvensi PascalCase Compose, bukan pola function biasa.
+build:
+  maxIssues: 0
+
+naming:
+  FunctionNaming:
+    active: true
+    functionPattern: '[a-z][a-zA-Z0-9]*'
+    ignoreAnnotated:
+      - 'Composable'

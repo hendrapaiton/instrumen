@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  allowBackup=false pada manifest adalah pengaman utama. Aturan ini adalah
+  lapis kedua bila backup kelak diaktifkan: database, DataStore/shared prefs,
+  dan file privat (termasuk ciphertext kredensial) tidak pernah ikut dibackup.
+-->
+<full-backup-content>
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="file" path="." />
+</full-backup-content>

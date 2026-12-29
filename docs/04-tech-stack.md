@@ -12,14 +12,14 @@ Dokumen ini melengkapi dokumen arsitektur dengan daftar **seluruh komponen, libr
 
 | Komponen | Pilihan | Keterangan |
 |---|---|---|
-| Bahasa | **Kotlin 1.9.22** (terkunci ADR-0003) | Tanpa Java kecuali generated code (Room/KSP). |
+| Bahasa | **Kotlin 1.9.20** (terkunci ADR-0003) | Tanpa Java kecuali generated code (Room/KSP). |
 | Build system | **Gradle Kotlin DSL** + version catalog `gradle/libs.versions.toml` + Gradle wrapper dipin | Semua dependency & plugin lewat catalog; tanpa versi dinamis. |
 | Android Gradle Plugin (AGP) | **8.2.2** dengan Gradle wrapper **8.2.1** (terkunci ADR-0003) | Catat pasangan AGP/Kotlin/Gradle di README repo ini. |
 | JDK | **JDK 17** (17.0.21.1 terinstal di host; JDK 21 tidak terinstal dan tidak dipakai) | JVM target Kotlin/Java disamakan (17); hindari campuran target. |
 | SDK | `minSdk = 26`, **`compileSdk`/`targetSdk` = 33** (terkunci D11) | API 26 memberi `java.time`, TLS 1.2+, Keystore AES-GCM; platform/system-image API 33 sudah terinstal. |
 | Annotation processing | **KSP** (bukan KAPT) untuk Room; plugin kotlinx.serialization untuk serializer | KSP lebih cepat dan sesuai Room modern. |
 | Serialization | Plugin `kotlinx.serialization` + `kotlinx-serialization-json` | Runtime JSON: `Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = false }`. |
-| Compose Compiler | `kotlinCompilerExtensionVersion = **1.5.10**` untuk Kotlin 1.9.22 (terkunci ADR-0003) | Jangan hardcode versi compiler terpisah dari pasangan Kotlin-nya. |
+| Compose Compiler | `kotlinCompilerExtensionVersion = **1.5.4**` untuk Kotlin 1.9.20 (terkunci ADR-0003) | Jangan hardcode versi compiler terpisah dari pasangan Kotlin-nya. |
 | Minify/optimasi | R8/ProGuard `isMinifyEnabled = true`, `isShrinkResources = true` untuk release | Aturan keep untuk serializer `@Serializable`, Retrofit interface, dan metadata reflection yang diperlukan. |
 | Packaging | Android App Bundle (`bundleRelease`) untuk distribusi; APK hanya debug/internal | Signing key di luar repo. |
 | Reproducibility | Gradle dependency locking/verification (opsional tapi disarankan), commit `libs.versions.toml`, wrapper, dan lockfile | `scripts` bukan bagian repo server `orkestra`. |

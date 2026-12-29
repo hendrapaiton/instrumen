@@ -11,6 +11,8 @@ __pycache__/
 
 # Android / Gradle (project saat bootstrap dibuat)
 .gradle/
+.kotlin/
+out/
 build/
 app/build/
 local.properties

@@ -52,21 +52,29 @@ semua dipin di `gradle/libs.versions.toml` tanpa wildcard:
 | JDK | 17 (toolchain) | Satu-satunya JDK di host; AGP 8.2 mensyaratkannya |
 | Gradle wrapper | 8.2.1 | Minimum AGP 8.2; memakai daemon JDK 17 |
 | Android Gradle Plugin | 8.2.2 | compileSdk 33 didukung (maksimum teruji 34); build-tools default 34.0.0 sudah terinstal |
-| Kotlin | 1.9.22 | Pasangan era AGP 8.2 |
-| Compose Compiler | `kotlinCompilerExtensionVersion 1.5.10` | Pasangan wajib untuk Kotlin 1.9.22 (bukan plugin, bukan terpisah) |
-| KSP | 1.9.22-1.0.17 | Untuk Room 2.6.1 |
-| Compose BOM | 2024.02.02 | Memetakan UI/Material 3 1.2.x yang kompatibel Kotlin 1.9.22 |
-| Room | 2.6.1 | `exportSchema` untuk migration test |
-| Navigation Compose | 2.7.5 | Generasi compileSdk 33 |
-| Lifecycle / ViewModel Compose | 2.6.2 | Generasi compileSdk 33 |
-| Activity Compose | 1.8.2, Core-ktx 1.12.0 | Generasi compileSdk 33 |
+| Kotlin | 1.9.20 | Pasangan Compose Compiler 1.5.4 (revisi Fase 1, lihat catatan di bawah) |
+| Compose Compiler | `kotlinCompilerExtensionVersion 1.5.4` | Pasangan wajib untuk Kotlin 1.9.20 (bukan plugin, bukan terpisah) |
+| KSP | 1.9.20-1.0.14 | Untuk Room 2.5.2 (dipakai mulai P2) |
+| Compose BOM | 2023.10.01 | Memetakan UI 1.5.4 / Material 3 1.1.2 (terkompilasi terhadap SDK 33) |
+| Room | 2.5.2 | `exportSchema` untuk migration test; mulai dipakai di P2 |
+| Navigation Compose | 2.6.0 | Terkompilasi terhadap SDK 33 (2.7.x mensyaratkan 34, terbukti Fase 1) |
+| Lifecycle / ViewModel Compose | 2.6.2 | Terverifikasi lolos metadata SDK 33 pada Fase 1 |
+| Activity Compose | 1.7.2, Core-ktx 1.10.1 | Terkompilasi terhadap SDK 33 (1.8.2/1.12.0 mensyaratkan 34) |
 | Koin | 3.5.3 (`koin-android`, `koin-androidx-compose`) | Kompatibel Kotlin 1.9 |
 | Retrofit / OkHttp / MockWebServer | 2.9.0 / 4.12.0 | `okhttp-sse` 4.12.0 untuk evaluasi D4 |
 | kotlinx.serialization (plugin + json) | 1.6.2 | Kompatibel Kotlin 1.9.22 |
 | DataStore | 1.0.0 | Preferensi non-rahasia saja |
 | WorkManager | 2.8.1 | Retensi P7; generasi compileSdk 33 |
 | Coroutines | 1.7.3 | `DispatcherProvider` dapat diuji |
-| Test | JUnit 4.13.2, AndroidX Test 1.5.0, Espresso 3.5.1, Robolectric 4.11.1, Turbine 1.0.0 | Robolectric 4.11.1 mendukung SDK 33 |
+| Test | JUnit 4.13.2, AndroidX Test Ext JUnit 1.1.5, Espresso 3.5.1, Robolectric 4.11.1, Turbine 1.0.0 | Robolectric 4.11.1 mendukung SDK 33; Ext JUnit 1.1.5 berpasangan dengan Espresso 3.5.1 (versi "1.5.0" yang semula tertulis tidak ada) |
+
+**Revisi matriks Fase 1 (2026-12-29, bukti `checkDebugAarMetadata`):** versi semula
+(Kotlin 1.9.22, Compose BOM 2024.02.02/UI 1.6.x, Activity 1.8.2, Navigation 2.7.5,
+Core-ktx 1.12.0, Room 2.6.1) **terkompilasi terhadap SDK 34** — metadata AAR-nya menolak
+`compileSdk 33` pada 34 dependensi. Karena D11 mengunci compileSdk 33, matriks di atas
+diturunkan ke generasi terakhir yang terkompilasi terhadap SDK 33 (tabel ini). Room
+diturunkan ke 2.5.2 dan baru bergabung ke graf dependensi pada P2. Alternatif yang
+ditolak: menaikkan `compileSdk` ke 34 (melanggar bunyi harfiah D11) demi versi lebih baru.
 
 Aturan perubahan matriks: menaikkan satu komponen wajib menjalankan seluruh gerbang P0
 (`assembleDebug/Release`, unit test, lint) dan mencatat ADR pengganti; dilarang diam-diam
