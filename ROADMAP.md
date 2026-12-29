@@ -1,7 +1,7 @@
 # ROADMAP — Aplikasi Android Native Klien Orkestra
 
 > Status: **Dokumen analisa & roadmap — BELUM ada kode yang dibangun**
-> Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-29 (lihat §2.5–§2.6) · Fase 0 selesai 2026-12-29 (ADR-0003) · Keputusan terkunci: D1, D2, D3, D5, D6, D9, D10 (CLI-only), D11 (SDK 33); tersisa D4 (P1) dan D7 (P4)
+> Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-29 (lihat §2.5–§2.6) · Fase 0 selesai 2026-12-29 (ADR-0003, termasuk D12 simulator Linux) · Keputusan terkunci: D1, D2, D3, D5, D6, D9, D10 (CLI-only), D11 (SDK 33), D12 (apksim/droidsim di Linux); tersisa D4 (P1) dan D7 (P4)
 > Sinkronisasi server: HEAD repo server `f98b751956a935d0720b3ff3f4184c4d0580f51b` (2026-12-29) — kontrak `docs/01` terverifikasi cocok dengan kode (perubahan sejak `ae3b2648…` murni rename `proctor` → `orkestra`, tanpa perubahan logika); dokumen konteks server yang dibutuhkan sudah disalin ke `docs/architecture/` dan `docs/harness/` di workspace ini sebagai snapshot historis (lihat §2.5–§2.6)
 > Sumber analisa: `docs/00-preparation-architecture.md`, `docs/01-api-contract.md`, `docs/02-room-and-state-design.md`, `docs/03-external-project-roadmap.md`, `docs/04-tech-stack.md`, `docs/README.md`
 > Prinsip: dokumen ini adalah *rencana kerja bertahap*. Tidak ada proyek Gradle/Kotlin yang dibuat pada tahap ini.
@@ -108,7 +108,7 @@ pengujian tiap fase:
 | G8 | `/metrics` publik tanpa auth (`01` §5) | Kebocoran info bila terekspos | Hanya developer mode; tidak default di release (P6/P7) |
 | G9 | ~~Belum dibangun/dijalankan~~ **Teratasi 2026-12-29 (QA)**: `bash scripts/qa_e2e.sh` pada HEAD server `f98b751…` lulus **167 PASS / 0 FAIL / 2 deviasi diketahui**, melawan server nyata dua profil (chat `pinned` + embed `pinned-embed`, fixture tiny-random/tiny-bert, termasuk listener TLS) di dalam WSL; `cargo test --workspace --all-targets` juga hijau. Kata `orkestra-admin` sudah termasuk dalam build tersebut. Yang tersisa bukan lagi "server berdiri" melainkan jalur emulator→server (`10.0.2.2`/`adb reverse`) yang memang baru teruji di P3 | Uji end-to-end server-side sudah dapat dieksekusi kapan pun server berubah (regresi terdeteksi oleh `qa_e2e.sh`); sisa risiko bergeser ke konektivitas emulator (P3) | Smoke emulator→server menjadi bukti P3 (bukan lagi prasyarat Fase 0); skenario `03` §8 tetap gerbang P3/P7; `qa_e2e.sh` dijalankan ulang setiap *contract sync* |
 
-### 2.4 Keputusan (terkunci Fase 0 via ADR-0003: D1/D2/D3/D5/D6/D9/D10/D11; terbuka: D4, D7, D8)
+### 2.4 Keputusan (terkunci Fase 0 via ADR-0003: D1/D2/D3/D5/D6/D9/D10/D11/D12; terbuka: D4, D7, D8)
 
 | ID | Keputusan | Status & default roadmap | Kapan dikunci | Sumber |
 |---|---|---|---|---|
@@ -122,7 +122,8 @@ pengujian tiap fase:
 | D8 | SQLCipher, foreground service, AppAuth/JWT penuh, export data, pinning | **Ditunda** — pemicu tercatat di §7 roadmap ini | P7 | `03` §10 |
 | D9 | Hosting/remote & CI repo Android | **TERKUNCI (ADR-0003)**: repo ini sudah ada; target hosting GitHub privat `otodidak`, branch protection `main`; pembuatan remote dieksekusi pada bootstrap Fase 1, gerbang mutu Fase 1 dijalankan via script lokal yang sama dengan CI | Terkunci (Fase 0); eksekusi remote: Fase 1 | `04` §8, ADR-0003 |
 | D10 | IDE/tooling pengembangan | **TERKUNCI** — CLI-only tanpa Android Studio (keputusan pengguna, 2026-12-28): VS Code + Android SDK + AVD/emulator yang sudah ada di host; build/test lewat Gradle wrapper & CLI. Deviasi sadar dari `03` §1 yang mensyaratkan Studio — konsekuensinya Compose Preview tidak dipakai, verifikasi UI lewat emulator | Fase 0 (terkunci) | Keputusan host |
-| D11 | Versi SDK Android | **TERKUNCI** — **compileSdk = targetSdk = 33, minSdk = 26** (keputusan pengguna, 2026-12-28, keterbatasan resource host): memakai platform, build-tools, system-image, dan AVD API 33 yang sudah terpasang; **tidak mengunduh** platform/system-image terbaru. Konsekuensi: pasangan AGP/Kotlin/Compose/Room wajib dipilih yang kompatibel compileSdk 33, dan instrumented test lokal berjalan di emulator API 33 (deviasi sadar dari gerbang P0 "API terbaru" di `03`) | Fase 0 (terkunci) | Keputusan host |
+| D11 | Versi SDK Android | **TERKUNCI** — **compileSdk = targetSdk = 33, minSdk = 26** (keputusan pengguna, 2026-12-28, keterbatasan resource host): memakai platform & build-tools 33 yang sudah terpasang; **tidak mengunduh** platform/system-image terbaru. Konsekuensi: pasangan AGP/Kotlin/Compose/Room wajib dipilih yang kompatibel compileSdk 33 (deviasi sadar dari gerbang P0 "API terbaru" di `03`). Catatan D12 (2026-12-29): AVD API 33 tidak lagi menjadi target uji di Linux — target uji adalah simulator apksim/droidsim | Fase 0 (terkunci) | Keputusan host |
+| D12 | Simulator di Linux (build host = WSL2) | **TERKUNCI 2026-12-29** — di Linux **tidak memakai AVD/emulator**; APK & instrumented test dijalankan dengan **apksim/droidsim** (satu proses di atas framework Android, headless, tanpa KVM/VM): apksim aglose via image Docker `ghcr.io/aglose/apksim:<versi terpin>` (`instrument.py` atas APK aplikasi+androidTest) atau tarball rilisnya, atau droidsim Google via Android CLI (`ANDROID_CLI_APKSIM=1 android apksim`). Keduanya belum terinstal di host — instalasi/pin versi adalah tugas bootstrap Fase 1. AVD Windows/physical device hanya fallback untuk kasus di luar batas simulator (perilaku versi lama, Play Services, multi-proses, timing perangkat nyata). Di Linux app sehost dengan server sehingga profil memakai `127.0.0.1` langsung (tanpa `10.0.2.2`) | Terkunci (Fase 0); instalasi: Fase 1 | ADR-0003 §7, keputusan pengguna 2026-12-29 |
 
 ### 2.5 Hasil audit konsistensi — 2026-12-28
 
@@ -342,7 +343,7 @@ bootstrap tercatat. Mengatasi temuan G1–G9 dan keputusan D1–D11 (D10/D11 sud
 | Android SDK | ✅ | `%LOCALAPPDATA%\Android\Sdk`; `ANDROID_HOME` & `ANDROID_SDK_ROOT` ter-set; PATH berisi platform-tools, emulator, cmdline-tools |
 | Platform-tools / `adb` | ✅ | 37.0.3 (`adb` 1.0.41) |
 | Emulator | ✅ | 37.3.10; akselerasi WHPX terpasang & usable (hasil `accel-check`: 0); semua lisensi SDK ter-accept |
-| AVD | ✅ Sesuai keputusan D11 | `androbalap_api33` — Pixel 4a, API 33 google_apis x86_64, RAM 2 GB; tidak ada perangkat fisik terpasang (`adb devices` kosong) |
+| AVD | ⚪ Terinstal, **tidak dipakai di Linux (D12)** | `androbalap_api33` — Pixel 4a, API 33 google_apis x86_64, RAM 2 GB; dipertahankan hanya sebagai fallback Windows untuk kasus di luar batas apksim. Target uji Linux = apksim/droidsim (belum terinstal; tugas Fase 1) |
 | Git / curl | ✅ | Git 2.56.1.windows.2; curl 8.23.0 |
 | Rust / Cargo (server orkestra) | ✅ | cargo & rustc 1.100.1 |
 | WSL2 | ✅ | Distro default `archlinux` (WSL 2) sedang Running — lingkungan siap untuk server uji `03` §8.1 |
@@ -357,13 +358,15 @@ Ini deviasi sadar dari prasyarat `docs/03` §1 — konsekuensi yang diterima: ti
 Compose Preview (verifikasi UI lewat emulator), dan seluruh gerbang mutu berjalan via CLI/CI.
 
 **Keputusan SDK (terkunci, 2026-12-28 — D11):** **compileSdk = targetSdk = 33**,
-`minSdk = 26` tetap. Platform `android-33`, build-tools 33.0.0/34.0.0, system-image
-android-33, dan AVD API 33 yang sudah ada di host dipakai apa adanya — tidak ada unduhan
-platform/system-image terbaru, karena keterbatasan resource host. Konsekuensi yang diterima
-dan wajib dijaga di Fase 0/1: (a) matriks versi AGP/Kotlin/Compose Compiler/KSP/Room harus
-dipilih dari pasangan yang resmi mendukung compileSdk 33 (bukan otomatis "terbaru"), dan
-(b) instrumented test lokal berjalan di emulator API 33 saja — gerbang P0 "API terbaru"
-di `03` disesuaikan menjadi API 33 untuk host ini.
+`minSdk = 26` tetap. Platform `android-33` dan build-tools 33.0.0/34.0.0 yang sudah ada
+di host dipakai apa adanya — tidak ada unduhan platform/system-image terbaru, karena
+keterbatasan resource host. Konsekuensi yang diterima dan wajib dijaga di Fase 0/1:
+(a) matriks versi AGP/Kotlin/Compose Compiler/KSP/Room harus dipilih dari pasangan yang
+resmi mendukung compileSdk 33 (bukan otomatis "terbaru"), dan (b) **keputusan simulator
+D12 (2026-12-29) menggantikan target uji AVD**: di Linux, instrumented test dan peluncuran
+APK berjalan di **apksim/droidsim** (headless, tanpa VM/KVM); AVD API 33 yang terinstal
+di Windows hanya fallback untuk kasus di luar batas simulator. Gerbang P0 "API terbaru"
+di `03` dengan demikian digantikan batas D11+D12 ini.
 
 **Catatan bukan-blocker:** `sdkmanager` 22.0 berfungsi tetapi sudah deprecated (Google
 menyarankan Android CLI).
@@ -374,7 +377,8 @@ propagasi D10/D11 ke `docs/00`/`03`/`04` dan perbaikan Q5–Q9 (§2.6) selesai a
 sebagai ADR dengan pemilik tindak lanjut; daftar dokumen hilang (bila ada) tertulis dengan
 pemilik tindak lanjut. *Catatan: ketiadaan Android Studio (D10) dan penggunaan SDK 33
 (D11) bukan kekurangan — keduanya keputusan terkunci; "checklist lingkungan hijau"
-untuk host ini berarti JDK 17 + SDK 33 + AVD API 33 berfungsi sebagaimana ter-audit.*
+untuk host ini berarti JDK 17 + SDK 33 berfungsi sebagaimana ter-audit (target uji Linux
+adalah apksim/droidsim per D12, bukan AVD).*
 
 ### Fase 1 — P0: Fondasi & Gerbang Mutu
 
@@ -397,11 +401,13 @@ fitur apa pun ditulis.
 - [ ] Keamanan build sejak awal: `allowBackup=false` + backup/data-extraction rules,
       `network_security_config.xml` (release cleartext `false`; debug hanya host lokal).
 - [ ] CI: `assembleDebug`, `assembleRelease`, `testDebugUnitTest`, `lintDebug`, `detekt`,
-      `ktlintCheck` pada setiap PR; instrumented terjadwal.
+      `ktlintCheck` pada setiap PR; instrumented terjadwal **di apksim Linux** (D12, bukan
+      AVD) — pin versi image `ghcr.io/aglose/apksim` dan jalankan `instrument.py` atas APK
+      aplikasi + APK androidTest.
 
 **Gerbang selesai:**
 
-- [ ] Seluruh gerbang CI hijau; app terbuka di emulator API 33 (AVD host per D11; gerbang "API terbaru" `03` disesuaikan).
+- [ ] Seluruh gerbang CI hijau; app terinstal dan **terbuka di apksim Linux** (D12: simulator headless, bukan AVD/emulator; gerbang "API terbaru" `03` digantikan batas ini).
 - [ ] `checkModules`/`verify()` Koin lulus untuk graf dasar.
 - [ ] Release terverifikasi tidak mengizinkan cleartext; backup rules terpasang.
 
@@ -594,7 +600,7 @@ tanpa URL embed.
       nol cleartext release; nol temuan keamanan kategori tinggi terbuka.
 - [ ] Coordinator tahan rotasi/navigasi/process-death; throttle terbukti pada stream
       sintetis 10.000 chunk; migrasi Room teruji; usage null tidak tampil sebagai 0.
-- [ ] CI hijau penuh + instrumented test lulus di emulator API 33 host ini (per D11); Koin `verify()` hijau;
+- [ ] CI hijau penuh + instrumented test lulus di apksim Linux (per D12; AVD hanya fallback bila simulator tidak mendukung kasus ujinya); Koin `verify()` hijau;
       bukti uji server nyata lengkap (chat + embed).
 
 ---

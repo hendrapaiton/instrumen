@@ -98,6 +98,40 @@ diketahui** dari `qa_e2e.sh` pada HEAD server `f98b751…` (2026-12-29), yang me
 untuk lingkup server-side. Sinkronisasi ulang salinan hanya terjadi bersama perubahan
 kontrak di Fase 1 (gerbang *contract sync*, `docs/03` §6).
 
+## 7. Simulator di Linux: apksim/droidsim, bukan AVD (D12, 2026-12-29)
+
+Host build utama proyek ini adalah **Linux (WSL2)**. Di Linux, AVD/Android Emulator
+**tidak dipakai**: menjalankan APK dan instrumented test memakai **apksim/droidsim**
+— simulator ringan yang menjalankan APK langsung dalam satu proses di atas framework
+Android (API 37) dengan layanan sistem tersimulasi, tanpa VM, tanpa boot, dan tanpa
+KVM (`/dev/kvm`). Dua varian yang diakui, keduanya belum terinstal di host ini per
+2026-12-29 dan instalasinya adalah tugas bootstrap Fase 1, bukan prasyarat dokumen:
+
+- **apksim (aglose/apksim)** di Linux: image Docker headless
+  `ghcr.io/aglose/apksim:<versi terpin>` (±680 MB, x86_64/arm64); instrumented test
+  dijalankan dengan `instrument.py` atas pasangan APK aplikasi + APK androidTest
+  (`assembleDebug` + `assembleDebugAndroidTest`), persis seperti `connectedAndroidTest`
+  pada emulator. Tersedia juga tarball rilis untuk host tanpa Docker (≥ 0.109.0).
+- **droidsim (Google, di dalam Android CLI)**: `ANDROID_CLI_APKSIM=1 android apksim …`
+  untuk x86-64 Linux; dipin sebagai alternatif bila Android CLI resmi dipakai.
+
+Konsekuensi yang diterima dan wajib dijaga:
+
+1. Gerbang instrumented/UI di Linux berjalan di apksim (headless), **bukan** di
+   AVD API 33 host Windows. Kedaluwarsa asumsi "API 33 teruji di emulator" pada
+   D11 diganti: yang teruji lokal adalah perilaku di framework simulator dengan
+   gerbang kompatibilitas `targetSdk`.
+2. Batas simulator (bukan pengganti emulator penuh): satu proses aplikasi, tanpa
+   Google Play Services/kamera nyata, jam tersimulasi, dan perilaku spesifik versi
+   Android lama tidak dapat direproduksi. Kasus-kasus itu — dan hanya kasus-kasus
+   itu — menjadi alasan memakai AVD Windows/physical device sebagai fallback.
+3. Konektivitas server menjadi lebih sederhana di Linux: aplikasi (di dalam WSL)
+   dan server `orkestra` (di dalam WSL) sehost, sehingga profil server memakai
+   `127.0.0.1:3000` langsung. Mekanisme `10.0.2.2`/`adb reverse` hanya berlaku
+   untuk fallback emulator Windows/perangkat fisik.
+4. Versi image apksim **dipin** di script gerbang (bukan `:latest`); menaikkannya
+   wajib melewati seluruh gerbang P4/P7 yang relevan.
+
 ## Konsekuensi
 
 Fase 1 (bootstrap Gradle) dapat dimulai tanpa keputusan terbuka selain eksekusi D9

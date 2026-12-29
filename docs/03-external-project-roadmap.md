@@ -19,7 +19,7 @@ Dokumen ini adalah panduan eksekusi bagi tim yang akan membuat aplikasi Android 
 | Kebutuhan | Keterangan |
 |---|---|
 | Tooling pengembangan (D10) | **Tanpa Android Studio** — CLI-only (VS Code + JDK 17 terinstal untuk build Gradle wrapper); verifikasi UI lewat emulator, tanpa Compose Preview. |
-| Android SDK (D11) | `compileSdk`/`targetSdk` = **33**, `minSdk` 26 — platform & system-image API 33 yang sudah terinstal; AVD API 33 (`androbalap_api33`) untuk uji Keystore & instrumented test. Tidak ada unduhan platform terbaru. |
+| Android SDK (D11) + simulator Linux (D12) | `compileSdk`/`targetSdk` = **33**, `minSdk` 26 — platform API 33 yang sudah terinstal; tidak ada unduhan platform terbaru. Di Linux, APK & instrumented test dijalankan dengan **apksim/droidsim** (headless, tanpa VM/KVM: image Docker `ghcr.io/aglose/apksim:<versi terpin>` via `instrument.py`, tarball rilisnya, atau `android apksim` dari Android CLI) — **bukan AVD/emulator**. AVD Windows hanya fallback untuk kasus di luar batas simulator (perilaku versi lama, Play Services, multi-proses). |
 | Git & repository proyek | Repository ini (`otodidak/`, branch `main`) **adalah** repo proyek Android; tidak ada repo baru. Hosting remote + CI dipilih di Fase 0 (D9). `orkestra` hanya sumber dokumen kontrak. |
 | Akses ke server Orkestra | Build server di WSL/host (lihat §8) atau instance lab; API key dibuat via `orkestra-admin key issue`. |
 | Alat opsional | `adb` (reverse port), `curl`, `python3` untuk smoke test server; tidak wajib untuk CI unit. |
@@ -66,7 +66,7 @@ Setiap fase selesai hanya jika **semua kriteria selesai (DoD)** terpenuhi dan te
 
 **DoD:**
 - `assembleDebug`, `assembleRelease`, `testDebugUnitTest`, `lintDebug`, `detekt`, `ktlintCheck` lulus di CI.
-- Aplikasi terbuka di emulator API 33 (AVD host per D11).
+- Aplikasi terinstal dan terbuka di apksim Linux (D12; simulator headless, bukan AVD).
 - Test unit `checkModules`/`verify()` Koin lulus (modul kosong/graph dasar).
 - Konfigurasi backup/network security terverifikasi (release tidak mengizinkan cleartext; file backup rules ada).
 
@@ -261,7 +261,7 @@ Aplikasi dinyatakan siap untuk uji lab/v1 jika semua kriteria berikut terverifik
 14. `usage` null/tidak tersedia tidak ditampilkan sebagai `0`; dashboard usage lokal memberi label estimasi; kuota server tidak diasumsikan persisten.
 
 **E. Kualitas & operasional**
-15. CI hijau: `assembleDebug`, `testDebugUnitTest`, `lintDebug`, `detekt`, `ktlintCheck`, `assembleRelease`; instrumented test lulus di emulator API 33 (AVD host per D11; emulator API 26/lainnya hanya bila tersedia, bukan syarat).
+15. CI hijau: `assembleDebug`, `testDebugUnitTest`, `lintDebug`, `detekt`, `ktlintCheck`, `assembleRelease`; instrumented test lulus di apksim Linux (D12 — image terpin, `instrument.py` atas APK aplikasi + androidTest; AVD/emulator hanya fallback bila simulator tidak mendukung kasus ujinya).
 16. Koin `verify()` lulus; tidak ada service locator di ViewModel/domain; batas dependensi modul dihormati (tidak ada import DTO/entity Room di presentation/domain).
 17. Uji end-to-end terhadap server Orkestra nyata (chat + embed) lulus dan buktinya dicatat di repo ini (§8).
 

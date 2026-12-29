@@ -138,7 +138,7 @@ Dokumen ini melengkapi dokumen arsitektur dengan daftar **seluruh komponen, libr
 | WorkManager | `androidx.work:work-testing` | Test worker retensi. |
 | Assertion | `com.google.truth:truth` (opsional) atau JUnit assertions | Pilih salah satu konsisten; Truth memudahkan pesan error. |
 | Approval/snapshot | Tidak wajib; snapshot JSON/SSE dapat berupa file fixture + assert struktur | Hindari library snapshot berat. |
-| UI device test | Emulator CI/host (AVD API 33 per D11) | Gerbang lokal = API 33; API 26/lainnya hanya bila AVD tambahan tersedia — bukan syarat build. |
+| UI device test | **apksim/droidsim di Linux** (D12, ADR-0003 §7): image Docker `ghcr.io/aglose/apksim:<versi terpin>` menjalankan APK aplikasi + APK androidTest headless via `instrument.py` (tanpa KVM/VM), atau droidsim via Android CLI | Bukan AVD/emulator di Linux; AVD Windows/physical hanya fallback untuk kasus di luar batas simulator (versi Android lama, Play Services, multi-proses, timing perangkat nyata). |
 | Static analysis | Android Lint, detekt, ktlint (atau Spotless) | Dijalankan di CI bersama test. |
 
 ---
