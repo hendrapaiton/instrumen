@@ -1,0 +1,106 @@
+# ADR-0003 — Keputusan Bootstrap Fase 0 (Repository `otodidak`)
+
+> Status: **Diterima** · Tanggal: 2026-12-29
+> Konteks: Fase 0 roadmap (`ROADMAP.md` §4 Fase 0, audit QA §2.6). ADR ini **asli repo
+> `otodidak`** (folder `docs/adr/`), bukan salinan server — salinan server berada di
+> `docs/architecture/` (lihat `docs/architecture/SNAPSHOT.md`).
+
+## 1. Lokasi proyek & repository (Q1, D9)
+
+Proyek Android dibangun **di root repository ini** (`otodidak/`, branch `main`). Tidak ada
+tugas membuat repository baru; yang terpisah adalah server `orkestra` di repo lain, dan
+server tidak diubah oleh proyek ini. Keputusan lama di `docs/00`, `docs/03`, ADR-0002
+salinan yang berbunyi "repository Android terpisah/baru di luar `orkestra`" telah
+diselaraskan ke framing ini pada Fase 0 (kode Android tetap tidak pernah masuk repo server).
+
+Hosting remote + CI (D9): repo saat ini masih lokal tanpa remote. Target hosting adalah
+**GitHub (privat dengan nama `otodidak`)**; remote dan branch protection `main` dibuat
+bersamaan bootstrap Fase 1, sebelum PR pertama. Gerbang mutu Fase 1 dijalankan sebagai
+script lokal (`gradlew`) yang sama persis dengan langkah CI, sehingga tidak ada gerbang
+yang hanya hidup di CI. Bila hosting final berbeda (GitLab), ADR ini direvisi — keputusan
+yang tidak berubah: nama repo `otodidak`, branch utama `main`, tanpa wildcard versi.
+
+## 2. Tooling & SDK (terkunci D10/D11, dipropagasikan ke dokumen hulu)
+
+- **D10 — CLI-only:** tanpa Android Studio. VS Code + JDK 17 + Android SDK + AVD yang
+  sudah terinstal; build/test/lint lewat Gradle wrapper. Konsekuensi diterima: tidak ada
+  Compose Preview (verifikasi UI lewat emulator). Prasyarat "Android Studio" di `docs/03`
+  §1 **dihapus**.
+- **D11 — SDK 33:** `compileSdk = targetSdk = 33`, `minSdk = 26`. Platform, build-tools,
+  system-image, dan AVD API 33 yang sudah terinstal dipakai apa adanya; tidak ada unduhan
+  platform/system-image terbaru. Instrumented test lokal berjalan di `androbalap_api33`.
+  Semua bunyi "stabil terbaru/API terbaru" di `docs/00` §10, `docs/03` §1/P0/kriteria
+  penerimaan, dan `docs/04` §1/§7 diganti ke batas ini.
+
+## 3. Identitas aplikasi (D1)
+
+- `applicationId` **terkunci `id.otodidak.android`** (satu-satunya nilai yang diusulkan
+  dokumen hulu; tidak diubah setelah rilis pertama tanpa migrasi).
+- `namespace` AGP **ditetapkan `id.otodidak.android`** (disamakan dengan `applicationId`,
+  konvensi AGP modern). Keduanya wajib ditulis eksplisit di `build.gradle.kts` modul `app`
+  saat bootstrap; paket Kotlin mengikuti struktur Clean modul masing-masing.
+
+## 4. Matriks versi (D2) — hanya pasangan resmi compileSdk 33 + JDK 17
+
+Host hanya memiliki **JDK 17.0.21.1** (JDK 21 tidak terinstal). AGP/Kotlin/Compose/Room
+"terbaru" mensyaratkan compileSdk ≥ 34/35 sehingga **ditolak** untuk proyek ini. Pasangan
+terkunci berikut adalah generasi yang resmi mendukung compileSdk 33 dan saling kompatibel;
+semua dipin di `gradle/libs.versions.toml` tanpa wildcard:
+
+| Komponen | Versi terkunci | Catatan kompatibilitas |
+|---|---|---|
+| JDK | 17 (toolchain) | Satu-satunya JDK di host; AGP 8.2 mensyaratkannya |
+| Gradle wrapper | 8.2.1 | Minimum AGP 8.2; memakai daemon JDK 17 |
+| Android Gradle Plugin | 8.2.2 | compileSdk 33 didukung (maksimum teruji 34); build-tools default 34.0.0 sudah terinstal |
+| Kotlin | 1.9.22 | Pasangan era AGP 8.2 |
+| Compose Compiler | `kotlinCompilerExtensionVersion 1.5.10` | Pasangan wajib untuk Kotlin 1.9.22 (bukan plugin, bukan terpisah) |
+| KSP | 1.9.22-1.0.17 | Untuk Room 2.6.1 |
+| Compose BOM | 2024.02.02 | Memetakan UI/Material 3 1.2.x yang kompatibel Kotlin 1.9.22 |
+| Room | 2.6.1 | `exportSchema` untuk migration test |
+| Navigation Compose | 2.7.5 | Generasi compileSdk 33 |
+| Lifecycle / ViewModel Compose | 2.6.2 | Generasi compileSdk 33 |
+| Activity Compose | 1.8.2, Core-ktx 1.12.0 | Generasi compileSdk 33 |
+| Koin | 3.5.3 (`koin-android`, `koin-androidx-compose`) | Kompatibel Kotlin 1.9 |
+| Retrofit / OkHttp / MockWebServer | 2.9.0 / 4.12.0 | `okhttp-sse` 4.12.0 untuk evaluasi D4 |
+| kotlinx.serialization (plugin + json) | 1.6.2 | Kompatibel Kotlin 1.9.22 |
+| DataStore | 1.0.0 | Preferensi non-rahasia saja |
+| WorkManager | 2.8.1 | Retensi P7; generasi compileSdk 33 |
+| Coroutines | 1.7.3 | `DispatcherProvider` dapat diuji |
+| Test | JUnit 4.13.2, AndroidX Test 1.5.0, Espresso 3.5.1, Robolectric 4.11.1, Turbine 1.0.0 | Robolectric 4.11.1 mendukung SDK 33 |
+
+Aturan perubahan matriks: menaikkan satu komponen wajib menjalankan seluruh gerbang P0
+(`assembleDebug/Release`, unit test, lint) dan mencatat ADR pengganti; dilarang diam-diam
+mengunduh platform terbaru untuk mengakomodasi versi baru (bertentangan dengan D11).
+
+## 5. Keputusan lain yang dikunci pada Fase 0
+
+- **D3 (Markdown):** v1 **tanpa library Markdown dan tanpa JS/WebView** — teks polos
+  monospace untuk blok kode dan fallback renderer ringan internal untuk judul/paragraf
+  bila diperlukan di P4. Library Markdown hanya boleh masuk setelah evaluasi terpisah
+  (lisensi, ukuran, keamanan) di P4; keputusan ini adalah default aman yang dikunci, bukan
+  penundaan tanpa pemilik.
+- **D5 (kredensial):** **Android Keystore langsung** (AES-256-GCM, IV acak 12 byte, AAD
+  `credentialId || profileId`). Tink tidak dipakai di v1.
+- **D6 (modul):** struktur target `app` + `core:*` + `feature:*`; diperbolehkan memulai
+  fitur sebagai package di satu modul `:features` untuk P3–P4 dengan batas
+  `presentation → domain ← data` yang wajib sejak hari pertama, dan **wajib dipecah
+  menjadi `feature:*` sebelum P7**.
+- **D7** tetap default roadmap (`Flow` list; Paging 3 hanya bila riwayat panjang di P4).
+
+## 6. Salinan snapshot server (Q9) & bukti server (G9)
+
+`docs/architecture/` dan `docs/harness/` adalah **snapshot historis repo server**,
+dibungkus manifest `docs/architecture/SNAPSHOT.md` (asal SHA, isi, aturan *contract
+sync*). Snapshot tidak berada di jalur baca utama implementasi klien — jalur utama adalah
+`docs/00–04` + `ROADMAP.md` + ADR di folder ini. Output harness lama (159 PASS / 9
+deviasi) bertanda historis; angka berlaku adalah **167 PASS / 0 FAIL / 2 deviasi
+diketahui** dari `qa_e2e.sh` pada HEAD server `f98b751…` (2026-12-29), yang menutup G9
+untuk lingkup server-side. Sinkronisasi ulang salinan hanya terjadi bersama perubahan
+kontrak di Fase 1 (gerbang *contract sync*, `docs/03` §6).
+
+## Konsekuensi
+
+Fase 1 (bootstrap Gradle) dapat dimulai tanpa keputusan terbuka selain eksekusi D9
+(remote). Setiap penyimpangan dari ADR ini memerlukan ADR baru; dokumen hulu `docs/00`,
+`docs/03`, `docs/04` yang bertentangan dengan ADR ini dianggap usang pada bagian tersebut
+dan telah diselaraskan pada Fase 0.
