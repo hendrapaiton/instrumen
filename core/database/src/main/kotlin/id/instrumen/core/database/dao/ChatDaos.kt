@@ -7,6 +7,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Relation
+import androidx.room.Update
 import androidx.room.Upsert
 import id.instrumen.core.database.entity.ConversationEntity
 import id.instrumen.core.database.entity.MessageEntity
@@ -82,8 +83,8 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE id = :id")
     suspend fun getById(id: String): MessageEntity?
 
-    /** Finalisasi lewat upsert entitas utuh (pemanggil menyusun salinan final). */
-    @Upsert
+    /** Finalisasi lewat update entitas utuh (pemanggil menyusun salinan final). */
+    @Update
     suspend fun finalizeMessage(message: MessageEntity)
 
     @Query(

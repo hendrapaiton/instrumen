@@ -7,14 +7,19 @@ import id.instrumen.core.common.di.coreCommonModule
 import id.instrumen.core.database.di.databaseModule
 import id.instrumen.core.datastore.di.storageModule
 import org.koin.android.ext.koin.androidContext
+import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 
 class InstrumenApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        startKoin {
-            androidContext(this@InstrumenApplication)
-            modules(coreCommonModule, databaseModule, storageModule, repositoryModule, appModule)
+        // Idempotent: beberapa runner instrumented (apksim) memanggil
+        // onCreate berulang dalam satu proses; Koin kedua akan throw.
+        if (GlobalContext.getOrNull() == null) {
+            startKoin {
+                androidContext(this@InstrumenApplication)
+                modules(coreCommonModule, databaseModule, storageModule, repositoryModule, appModule)
+            }
         }
     }
 }

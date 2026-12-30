@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.room.testing.MigrationTestHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import id.instrumen.core.database.AppDatabase
 import id.instrumen.core.database.entity.ConversationEntity
 import id.instrumen.core.database.entity.MessageEntity
@@ -80,11 +81,20 @@ class RoomDaoInstrumentedTest {
         updatedAt = 1000L
     )
 
+    /**
+     * Baseline v1 dari skema ekspor. CATATAN: file yang sama wajib ada di
+     * `core/database/schemas/` (kanonis, hasil generate Room) dan salinannya
+     * di assets androidTest + main (dengan dan tanpa prefix `schemas/`;
+     * MigrationTestHelper 2.5.2 membuka `<class>/<version>.json` dari assets
+     * test lalu app) — sinkronkan semuanya setiap skema Room berubah.
+     */
     @Test
     fun migrationBaselineV1CreatesDatabaseFromExportedSchema() {
         val helper = MigrationTestHelper(
             InstrumentationRegistry.getInstrumentation(),
-            AppDatabase::class.java
+            AppDatabase::class.java,
+            emptyList(),
+            FrameworkSQLiteOpenHelperFactory()
         )
         val created = helper.createDatabase("migration-test.db", 1)
         assertNotNull(created)
