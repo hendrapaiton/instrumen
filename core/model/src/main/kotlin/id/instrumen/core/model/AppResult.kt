@@ -20,7 +20,11 @@ sealed interface AppResult<out T> {
 data class AppError(
     val kind: Kind,
     val message: String? = null,
-    val requestId: String? = null
+    val requestId: String? = null,
+    val statusCode: Int? = null,
+    val errorCode: String? = null,
+    val param: String? = null,
+    val retryAfterSeconds: Long? = null
 ) {
     enum class Kind {
         UNKNOWN,
@@ -30,6 +34,7 @@ data class AppError(
         FORBIDDEN,
         NOT_FOUND,
         RATE_LIMITED,
+        TIMEOUT,
         PAYLOAD_TOO_LARGE,
         SERVER,
         STREAM,
