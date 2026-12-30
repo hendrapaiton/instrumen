@@ -107,8 +107,8 @@ class GenerationCoordinatorInstrumentedTest {
     @After
     fun tearDown() {
         runCatching { keyMaterial.deleteKey() }
-        db.close()
-        server.shutdown()
+        runCatching { db.close() }
+        runCatching { server.shutdown() }
     }
 
     private suspend fun seed(
