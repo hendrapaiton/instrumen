@@ -102,8 +102,8 @@ class P3IntegrationInstrumentedTest {
     @After
     fun tearDown() {
         runCatching { keyMaterial.deleteKey() }
-        db.close()
-        server.shutdown()
+        runCatching { db.close() }
+        runCatching { server.shutdown() }
     }
 
     private fun modelsJson() =

@@ -26,6 +26,11 @@ import id.instrumen.features.domain.ModelsStore
 import id.instrumen.features.domain.ProfileStore
 import id.instrumen.features.domain.SettingsStore
 import id.instrumen.features.domain.TestConnectionUseCase
+import id.instrumen.features.presentation.ChatViewModel
+import id.instrumen.features.presentation.ConnectionsViewModel
+import id.instrumen.features.presentation.ModelsViewModel
+import id.instrumen.features.presentation.SettingsViewModel
+import org.koin.androidx.viewmodel.dsl.viewModel
 import org.koin.dsl.module
 
 /**
@@ -93,4 +98,8 @@ val repositoryModule = module {
     single { LoadModelsUseCase(get()) }
     single { AddApiKeyUseCase(get(), get()) }
     single { DeleteProfileUseCase(get()) }
+    viewModel { ConnectionsViewModel(get(), get(), get(), get(), get()) }
+    viewModel { ChatViewModel(get(), get(), get()) }
+    viewModel { ModelsViewModel(get(), get(), get()) }
+    viewModel { SettingsViewModel(get()) }
 }

@@ -37,7 +37,7 @@ import java.util.concurrent.TimeUnit
  * Compose test rule gagal sebelum body test sempat berjalan. Di AVD /
  * perangkat nyata method tersedia dan test berjalan penuh.
  */
-class ApksimAwareComposeRunner(testClass: Class<*>) : BlockJUnit4ClassRunner(testClass) {
+open class ApksimAwareComposeRunner(testClass: Class<*>) : BlockJUnit4ClassRunner(testClass) {
 
     override fun isIgnored(child: FrameworkMethod): Boolean =
         super.isIgnored(child) || !isInputManagerAvailable()
@@ -141,7 +141,7 @@ class ChatComposeUiTest {
     private fun runSendStopScenario() {
         enqueueSlowStream()
         composeRule.onNodeWithText("Chat").performClick()
-        waitForNode("Halo") // tab chat termuat (judul percakapan "UI Chat" juga cocok sebagian)
+        waitForNode("UI Chat") // chip percakapan ter-seed termuat di layar chat
         composeRule.onNodeWithText("Pesan").performTextInput("halo dari ui")
         composeRule.onNodeWithText("Kirim").performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {

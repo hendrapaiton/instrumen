@@ -1,6 +1,6 @@
 # ROADMAP — Aplikasi Android Native Klien Orkestra
 
-> Status: **Fase 0 selesai 2026-12-29. Fase 1–3 selesai 2026-12-30. Fase 4 (P3) selesai kecuali smoke emulator tertunda (PR #6). Fase 5 (P4) selesai 2026-12-30 kecuali UI test Compose penuh di AVD (PR #8 ter-merge `99448b7`; D4 parser manual ADR-0004, D7 Flow list) — langkah berikutnya Fase 6 (P5)**
+> Status: **Fase 0 selesai 2026-12-29. Fase 1–5 selesai 2026-12-30/31 — termasuk smoke E2E AVD ke server nyata dan UI test Compose penuh di AVD (2026-12-31, dua bug nyata diperbaiki: izin INTERNET manifest + binding ViewModel Koin). D4 parser manual (ADR-0004), D7 Flow list — langkah berikutnya Fase 6 (P5)**
 > Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-29 (lihat §2.5–§2.6) · Fase 0 selesai 2026-12-29 (ADR-0003, termasuk D12 simulator Linux) · Keputusan terkunci: D1, D2, D3, D4 (parser SSE manual, ADR-0004), D5, D6, D9, D10 (CLI-only), D11 (SDK 33), D12 (apksim/droidsim di Linux; di Windows AVD API 33 via `verify.ps1`); tersisa D7 (P4)
 > Sinkronisasi server: HEAD repo server `f98b751956a935d0720b3ff3f4184c4d0580f51b` (2026-12-29) — kontrak `docs/01` terverifikasi cocok dengan kode (perubahan sejak `ae3b2648…` murni rename `proctor` → `orkestra`, tanpa perubahan logika); dokumen konteks server yang dibutuhkan sudah disalin ke `docs/architecture/` dan `docs/harness/` di workspace ini sebagai snapshot historis (lihat §2.5–§2.6)
 > Sumber analisa: `docs/00-preparation-architecture.md`, `docs/01-api-contract.md`, `docs/02-room-and-state-design.md`, `docs/03-external-project-roadmap.md`, `docs/04-tech-stack.md`, `docs/README.md`
@@ -558,13 +558,17 @@ ke **server nyata**, dengan keamanan kredensial penuh.
 - [x] Test VM/UDF: tambah key valid/invalid (200/401/403 MockWebServer), ganti key,
       hapus profil menghapus entri Keystore. *Unit test VM/use-case di `features` +
       integrasi instrumented MockWebServer di `app/androidTest` (stack nyata P1+P2).*
-- [ ] **Smoke test server nyata**: emulator `10.0.2.2:3000` (dan `adb reverse` untuk perangkat
+- [x] **Smoke test server nyata**: emulator `10.0.2.2:3000` (dan `adb reverse` untuk perangkat
       fisik) → health/ready/models tampil; key tetap aman setelah app restart; Logcat bersih
       dari secret selama alur tambah/uji key.
-      *TERTUNDA disengaja 2026-12-30: AVD host dimatikan atas permintaan pemilik sesi
-      (kecepatan iterasi). Pengganti sementara: integrasi MockWebServer + 21 test apksim CI
-      hijau. Smoke emulator→server orkestra nyata wajib menyusul sebelum penerimaan P3 penuh
-      (dibawa ke gerbang P4/P7 bila belum sempat).*
+      *Dibuktikan 2026-12-31: AVD API 33 + server orkestra fixture tiny di WSL
+      (`adb reverse tcp:3000`), `RealServerSmokeInstrumentedTest` lulus — tab Model
+      menampilkan `pinned` dari server nyata, chat terkirim dan COMPLETE, riwayat awet
+      setelah recreate; `adb logcat` bersih dari key (0 match; kredensial smoke dikirim
+      via file di direktori internal aplikasi oleh `run-as`, bukan instrumentation
+      arguments yang dicatat ActivityManager). E2E AVD ini juga menemukan & memperbaiki
+      dua bug nyata: izin `INTERNET` yang belum dideklarasikan di manifest dan binding
+      ViewModel Koin yang belum terdaftar.*
 
 *Bukti Fase 4 (2026-12-30, branch `feat/fase4-p3-connections-models`, PR #6 ter-merge
 `03a6264`): lokal detekt/ktlint/unit hijau (tanpa AVD); CI PR run `52746460675` hijau —
@@ -611,12 +615,12 @@ log apksim `21 tests … 21 passed`, `apksim tests executed: 21` — dan CI `mai
 - [x] Error matrix terpetakan ke UI (400 per-param, 401 tandai INVALID tanpa retry,
       403, 408, 413, 429 countdown, 500 + request-id di AppError, `event: error`, EOF,
       watchdog 130 s). *Mapper P1 + coordinator/VM test (401/429/event).*
-- [ ] Test UI Compose: kirim → teks streaming terlihat → Stop → status batal; riwayat awet restart.
-      *Test ada (`ChatComposeUiTest`, seeding nyata + MockWebServer). Di apksim CI test ini
-      **ignored** secara terprogram: apksim tidak mengimplementasikan
-      `InputManager.getInstance()` yang dibutuhkan Espresso (runner kustom
-      `ApksimAwareComposeRunner`), jadi bukti penuhnya menunggu AVD/perangkat nyata —
-      sebucket dengan smoke P3 yang tertunda. 29 test apksim lain tetap hijau.*
+- [x] Test UI Compose: kirim → teks streaming terlihat → Stop → status batal; riwayat awet restart.
+      *Dibuktikan 2026-12-31 di AVD API 33: seluruh 30 instrumented test lulus termasuk
+      `ChatComposeUiTest` penuh (streaming terlihat → Stop → CANCELLED → recreate → riwayat
+      tetap). Di apksim CI test ini **ignored** secara terprogram (runner kustom
+      `ApksimAwareComposeRunner`): apksim tidak mengimplementasikan
+      `InputManager.getInstance()` yang dibutuhkan Espresso.*
 
 *Bukti Fase 5 (2026-12-30, branch `feat/fase5-p4-chat-core`, PR #8 ter-merge
 `99448b7`): CI PR hijau — apksim `30 tests: 1 ignored, 29 passed` (UI test ignored);
@@ -776,12 +780,11 @@ tanpa URL embed.
    Fase 1, dan Fase 2 selesai — gerbang lokal (`scripts/verify.ps1`) dan CI GitHub hijau;
    Fase 2 ter-merge via PR #1 (`b214f80`) dan checkpoint awalnya adalah tag
    `checkpoint-sebelum-fase2-p1`.**
-4. Lanjut **Fase 5 (P4)** — Chat core. D4 (SSE) sudah diputuskan di Fase 2: parser manual
-   (ADR-0004); D7 (paging) diputuskan di P4.
-   **Status 2026-12-30: Fase 3 (P2) selesai** — Room v1, DataStore & Keystore hijau di
-   AVD lokal maupun apksim CI (PR #4, `f9e98d1`).
-   **Fase 4 (P3) selesai kecuali smoke emulator→server nyata** (tertunda disengaja, AVD
-   dimatikan atas permintaan pemilik; PR #6, `03a6264`; checkpoint `checkpoint-sebelum-fase4-p3`).
+4. Lanjut **Fase 6 (P5)** — Structured output & tool calling. D4 (SSE) sudah diputuskan di
+   Fase 2: parser manual (ADR-0004); D7 diputuskan di P4: Flow list.
+   **Status 2026-12-31: Fase 3 (P2), Fase 4 (P3), dan Fase 5 (P4) selesai penuh** — termasuk
+   smoke E2E AVD ke server nyata dan UI test Compose penuh di AVD (PR #6 `03a6264`,
+   PR #8 `99448b7`; smoke/UI dibuktikan 2026-12-31 pada branch `test/avd-e2e-smoke`).
 
 *Dokumen ini adalah rencana kerja bertahap sekaligus catatan bukti tiap fase; setiap
 gerbang yang hijau dicatat di seksi fasenya dengan commit buktinya.*
