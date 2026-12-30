@@ -88,7 +88,8 @@ interface MessageDao {
     suspend fun finalizeMessage(message: MessageEntity)
 
     @Query(
-        "UPDATE messages SET status = 'INTERRUPTED', updated_at = :updatedAt WHERE status = 'STREAMING'"
+        "UPDATE messages SET status = 'INTERRUPTED', finish_reason = 'UNKNOWN', usage_partial = 1, " +
+            "updated_at = :updatedAt WHERE status IN ('STREAMING', 'PENDING')"
     )
     suspend fun markInterruptedForStreaming(updatedAt: Long): Int
 

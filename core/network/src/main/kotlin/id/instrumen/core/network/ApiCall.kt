@@ -30,6 +30,9 @@ suspend fun <T> runApi(block: suspend () -> T): AppResult<T> = try {
     AppResult.Failure(
         AppError(kind = AppError.Kind.NETWORK, message = "jaringan tidak terjangkau")
     )
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    // Pembatalan coroutine (mis. Stop) bukan kegagalan API: propagasikan.
+    throw cancelled
 } catch (ignored: IllegalStateException) {
     // Converter/serialisasi menerima respons di luar kontrak.
     AppResult.Failure(

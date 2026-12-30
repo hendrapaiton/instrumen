@@ -20,6 +20,12 @@ class InstrumenApplication : Application() {
                 androidContext(this@InstrumenApplication)
                 modules(coreCommonModule, databaseModule, storageModule, repositoryModule, appModule)
             }
+            // Recovery startup: pesan STREAMING/PENDING tertinggal (process
+            // death) menjadi INTERRUPTED tanpa resume/retry otomatis (02 §5.2).
+            runCatching {
+                GlobalContext.get().get<id.instrumen.features.domain.GenerationController>()
+                    .recoverInterrupted()
+            }
         }
     }
 }
