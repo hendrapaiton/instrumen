@@ -102,6 +102,12 @@ interface ModelCacheDao {
 
     @Query("DELETE FROM models_cache WHERE profile_id = :profileId")
     suspend fun deleteForProfile(profileId: String)
+
+    @Query("UPDATE models_cache SET is_default = (model_id = :modelId) WHERE profile_id = :profileId")
+    suspend fun setDefault(
+        profileId: String,
+        modelId: String
+    )
 }
 
 @Dao
