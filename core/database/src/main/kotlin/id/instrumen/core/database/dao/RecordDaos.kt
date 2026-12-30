@@ -8,7 +8,6 @@ import androidx.room.Upsert
 import id.instrumen.core.database.entity.CompletionRunEntity
 import id.instrumen.core.database.entity.EmbeddingRecordEntity
 import id.instrumen.core.database.entity.ResponseRecordEntity
-import id.instrumen.core.model.ResponseRecordStatus
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -25,22 +24,6 @@ interface ResponseRecordDao {
 
     @Upsert
     suspend fun upsert(record: ResponseRecordEntity)
-
-    @Query(
-        "UPDATE response_records SET status = :status, output_text = :outputText, " +
-            "prompt_tokens = :promptTokens, completion_tokens = :completionTokens, " +
-            "total_tokens = :totalTokens, last_synced_at = :syncedAt, updated_at = :updatedAt WHERE id = :id"
-    )
-    suspend fun updateStatusAndOutput(
-        id: String,
-        status: ResponseRecordStatus,
-        outputText: String,
-        promptTokens: Int?,
-        completionTokens: Int?,
-        totalTokens: Int?,
-        syncedAt: Long?,
-        updatedAt: Long
-    )
 
     @Query(
         "DELETE FROM response_records WHERE (expires_at IS NOT NULL AND expires_at < :nowSeconds) " +

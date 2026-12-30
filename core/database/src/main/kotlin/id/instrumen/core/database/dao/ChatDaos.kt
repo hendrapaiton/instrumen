@@ -13,8 +13,6 @@ import id.instrumen.core.database.entity.MessageEntity
 import id.instrumen.core.database.entity.ToolCallEntity
 import id.instrumen.core.database.entity.ToolDefinitionEntity
 import id.instrumen.core.database.entity.UsageEventEntity
-import id.instrumen.core.model.LocalFinishReason
-import id.instrumen.core.model.MessageStatus
 import id.instrumen.core.model.ToolCallStatus
 import kotlinx.coroutines.flow.Flow
 
@@ -81,28 +79,12 @@ interface MessageDao {
         updatedAt: Long
     )
 
-    @Query(
-        "UPDATE messages SET status = :status, finish_reason = :finishReason, remote_id = :remoteId, " +
-            "prompt_tokens = :promptTokens, completion_tokens = :completionTokens, " +
-            "total_tokens = :totalTokens, usage_partial = :usagePartial, error_code = :errorCode, " +
-            "error_message = :errorMessage, content = :content, completed_at = :completedAt, " +
-            "updated_at = :updatedAt WHERE id = :id"
-    )
-    suspend fun finalizeMessage(
-        id: String,
-        content: String,
-        status: MessageStatus,
-        finishReason: LocalFinishReason?,
-        remoteId: String?,
-        promptTokens: Int?,
-        completionTokens: Int?,
-        totalTokens: Int?,
-        usagePartial: Boolean,
-        errorCode: String?,
-        errorMessage: String?,
-        completedAt: Long?,
-        updatedAt: Long
-    )
+    @Query("SELECT * FROM messages WHERE id = :id")
+    suspend fun getById(id: String): MessageEntity?
+
+    /** Finalisasi lewat upsert entitas utuh (pemanggil menyusun salinan final). */
+    @Upsert
+    suspend fun finalizeMessage(message: MessageEntity)
 
     @Query(
         "UPDATE messages SET status = 'INTERRUPTED', updated_at = :updatedAt WHERE status = 'STREAMING'"

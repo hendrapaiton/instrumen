@@ -46,16 +46,23 @@ class CredentialProvider(
         kind: CredentialKind
     ): AppResult<RedactedSecret> {
         val ref = lookup.lookup(profileId, kind)
-            ?: return failure("missing_credential", "credential tidak ditemukan")
-        if (ref.status != CredentialStatus.ACTIVE) {
-            return failure("credential_not_active", "credential tidak aktif")
+        return when {
+            ref == null -> failure("missing_credential", "credential tidak ditemukan")
+            ref.status != CredentialStatus.ACTIVE -> failure("credential_not_active", "credential tidak aktif")
+            else -> loadOrCache(ref)
         }
-        cache[ref.id]?.let { return AppResult.Success(it) }
-        val secret = store.load(ref.storageKey, ref.id, ref.profileId)
-            ?: return failure("decrypt_failed", "credential tidak dapat dibaca")
-        val redacted = RedactedSecret(secret)
-        cache[ref.id] = redacted
-        return AppResult.Success(redacted)
+    }
+
+    private fun loadOrCache(ref: CredentialRef): AppResult<RedactedSecret> {
+        val cached = cache[ref.id]
+        val secret = cached?.reveal() ?: store.load(ref.storageKey, ref.id, ref.profileId)
+        val result: AppResult<RedactedSecret> = if (secret == null) {
+            failure("decrypt_failed", "credential tidak dapat dibaca")
+        } else {
+            val redacted = cached ?: RedactedSecret(secret).also { cache[ref.id] = it }
+            AppResult.Success(redacted)
+        }
+        return result
     }
 
     /** Baca cache sinkron untuk interceptor OkHttp (tanpa IO/DB). */

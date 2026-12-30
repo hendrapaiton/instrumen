@@ -50,6 +50,8 @@ import id.instrumen.core.database.entity.UsageEventEntity
         CompletionRunEntity::class
     ]
 )
+// 12 abstract DAO getter adalah pola wajib Room untuk 12 tabel — bukan kompleksitas nyata.
+@Suppress("TooManyFunctions")
 abstract class AppDatabase : RoomDatabase() {
     abstract fun serverProfileDao(): ServerProfileDao
     abstract fun credentialDao(): CredentialDao

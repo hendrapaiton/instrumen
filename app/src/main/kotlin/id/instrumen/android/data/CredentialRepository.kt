@@ -10,6 +10,16 @@ import id.instrumen.core.model.CredentialStatus
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
+/** Parameter pembuatan kredensial baru (`02` §7.4 langkah tambah/ganti key). */
+data class NewCredential(
+    val profileId: String,
+    val kind: CredentialKind,
+    val label: String,
+    val keyPrefix: String?,
+    val secret: String,
+    val tokenExpiresAt: Long? = null
+)
+
 /**
  * Repository kredensial (`02` §4, §7.4): satu-satunya jalur tulis secret.
  * Metadata masuk Room TANPA secret; secret hanya masuk
@@ -28,35 +38,33 @@ class CredentialRepository(
 
     suspend fun getById(id: String): CredentialEntity? = dao.getById(id)
 
-    suspend fun saveNew(
-        profileId: String,
-        kind: CredentialKind,
-        label: String,
-        keyPrefix: String?,
-        secret: String,
-        tokenExpiresAt: Long? = null
-    ): CredentialEntity {
+    suspend fun saveNew(request: NewCredential): CredentialEntity {
         val now = clock.nowMillis()
         val id = UUID.randomUUID().toString()
         val entity = CredentialEntity(
             id = id,
-            profileId = profileId,
-            kind = kind,
-            label = label,
-            keyPrefix = keyPrefix,
+            profileId = request.profileId,
+            kind = request.kind,
+            label = request.label,
+            keyPrefix = request.keyPrefix,
             status = CredentialStatus.ACTIVE,
             storageKey = id,
-            tokenExpiresAt = tokenExpiresAt,
+            tokenExpiresAt = request.tokenExpiresAt,
             createdAt = now,
             updatedAt = now
         )
-        dao.getForProfile(profileId)
-            .filter { it.kind == kind && it.status == CredentialStatus.ACTIVE }
+        dao.getForProfile(request.profileId)
+            .filter { it.kind == request.kind && it.status == CredentialStatus.ACTIVE }
             .forEach { previous ->
                 dao.updateStatus(previous.id, CredentialStatus.EXPIRED, now)
                 provider.invalidate(previous.id)
             }
-        store.save(storageKey = entity.storageKey, credentialId = id, profileId = profileId, secret = secret)
+        store.save(
+            storageKey = entity.storageKey,
+            credentialId = id,
+            profileId = request.profileId,
+            secret = request.secret
+        )
         dao.upsert(entity)
         provider.invalidate(id)
         return entity

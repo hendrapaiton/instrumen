@@ -86,20 +86,24 @@ class MessageFinalizer(
 
     suspend fun finalize(params: FinalizeMessageParams) {
         database.withTransaction {
+            val current = checkNotNull(messageDao.getById(params.messageId)) {
+                "pesan tidak ditemukan: ${params.messageId}"
+            }
             messageDao.finalizeMessage(
-                id = params.messageId,
-                content = params.content,
-                status = params.status,
-                finishReason = params.finishReason,
-                remoteId = params.remoteId,
-                promptTokens = params.promptTokens,
-                completionTokens = params.completionTokens,
-                totalTokens = params.totalTokens,
-                usagePartial = params.usagePartial,
-                errorCode = params.errorCode,
-                errorMessage = params.errorMessage,
-                completedAt = params.completedAt,
-                updatedAt = params.updatedAt
+                current.copy(
+                    content = params.content,
+                    status = params.status,
+                    finishReason = params.finishReason,
+                    remoteId = params.remoteId,
+                    promptTokens = params.promptTokens,
+                    completionTokens = params.completionTokens,
+                    totalTokens = params.totalTokens,
+                    usagePartial = params.usagePartial,
+                    errorCode = params.errorCode,
+                    errorMessage = params.errorMessage,
+                    completedAt = params.completedAt,
+                    updatedAt = params.updatedAt
+                )
             )
             params.usageEvent?.let { database.usageEventDao().insert(it) }
             database.conversationDao().touch(params.conversationId, params.updatedAt)

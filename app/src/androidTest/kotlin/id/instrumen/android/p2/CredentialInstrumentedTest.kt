@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import id.instrumen.android.data.CredentialRepository
+import id.instrumen.android.data.NewCredential
 import id.instrumen.core.common.SystemClock
 import id.instrumen.core.database.AppDatabase
 import id.instrumen.core.database.dao.CredentialDao
@@ -88,11 +89,13 @@ class CredentialInstrumentedTest {
         val repository = CredentialRepository(dao, store, provider, SystemClock)
         val secret = "llm_test_a1b2c3d4." + "Z".repeat(43)
         val saved = repository.saveNew(
-            profileId = "prof-1",
-            kind = CredentialKind.API_KEY,
-            label = "Key tim A",
-            keyPrefix = "llm_test_a1b2c3d4",
-            secret = secret
+            NewCredential(
+                profileId = "prof-1",
+                kind = CredentialKind.API_KEY,
+                label = "Key tim A",
+                keyPrefix = "llm_test_a1b2c3d4",
+                secret = secret
+            )
         )
 
         val token = provider.tokenFor("prof-1", CredentialKind.API_KEY)
@@ -136,8 +139,12 @@ class CredentialInstrumentedTest {
         val dao = db.credentialDao()
         val provider = providerFor(dao)
         val repository = CredentialRepository(dao, store, provider, SystemClock)
-        val first = repository.saveNew("prof-1", CredentialKind.API_KEY, "Lama", "llm_test_11111111", "secret-lama")
-        val second = repository.saveNew("prof-1", CredentialKind.API_KEY, "Baru", "llm_test_22222222", "secret-baru")
+        val first = repository.saveNew(
+            NewCredential("prof-1", CredentialKind.API_KEY, "Lama", "llm_test_11111111", "secret-lama")
+        )
+        val second = repository.saveNew(
+            NewCredential("prof-1", CredentialKind.API_KEY, "Baru", "llm_test_22222222", "secret-baru")
+        )
 
         val rows = dao.getForProfile("prof-1").associateBy { it.id }
         assertEquals(CredentialStatus.EXPIRED, rows[first.id]?.status)
@@ -161,7 +168,7 @@ class CredentialInstrumentedTest {
         val dao = db.credentialDao()
         val repository = CredentialRepository(dao, store, providerFor(dao), SystemClock)
         val saved: CredentialEntity = repository.saveNew(
-            "prof-1", CredentialKind.API_KEY, "Hapus", "llm_test_33333333", "secret-hapus"
+            NewCredential("prof-1", CredentialKind.API_KEY, "Hapus", "llm_test_33333333", "secret-hapus")
         )
         repository.delete(saved.id)
         assertNull(dao.getById(saved.id))
