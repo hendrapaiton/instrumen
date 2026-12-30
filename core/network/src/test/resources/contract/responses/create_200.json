@@ -1,0 +1,1 @@
+{"id":"resp_18f2c1a3b7d_1","object":"response","created_at":1790000000,"status":"completed","model":"pinned","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Halo!"}]}],"usage":{"prompt_tokens":6,"completion_tokens":2,"total_tokens":8}}

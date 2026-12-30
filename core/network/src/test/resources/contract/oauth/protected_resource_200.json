@@ -1,0 +1,1 @@
+{"resource":"http://pinned","authorization_servers":["https://issuer.example"],"audience":["orkestra-api"],"bearer_methods_supported":["header"],"scopes_supported":["inference:chat","models:read"],"resource_documentation":"https://openai.com/api/"}

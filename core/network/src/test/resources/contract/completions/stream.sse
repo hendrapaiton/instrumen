@@ -1,0 +1,8 @@
+data: {"id":"chatcmpl-9","object":"text_completion.chunk","created":1790000000,"model":"pinned","choices":[{"index":0,"text":"Ha","finish_reason":null}]}
+
+data: {"id":"chatcmpl-9","object":"text_completion.chunk","created":1790000000,"model":"pinned","choices":[{"index":0,"text":"lo","finish_reason":null}]}
+
+data: {"id":"chatcmpl-9","object":"text_completion.chunk","created":1790000000,"model":"pinned","choices":[{"index":0,"text":"","finish_reason":"stop"}]}
+
+data: [DONE]
+

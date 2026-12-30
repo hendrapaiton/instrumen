@@ -1,0 +1,6 @@
+data: {"id":"chatcmpl-5","object":"chat.completion.chunk","created":1790000000,"model":"pinned","choices":[{"index":0,"delta":{"role":"assistant","content":"😀"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-5","object":"chat.completion.chunk","created":1790000000,"model":"pinned","choices":[{"index":0,"delta":{"content":"日本"},"finish_reason":null}]}
+
+data: [DONE]
+

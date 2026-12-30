@@ -1,0 +1,12 @@
+data: {"id":"chatcmpl-2","object":"chat.completion.chunk","created":1790000000,"model":"pinned","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_18f2c1a3b7d","type":"function","function":{"name":"get_weather","arguments":""}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-2","object":"chat.completion.chunk","created":1790000000,"model":"pinned","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"city\":"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-2","object":"chat.completion.chunk","created":1790000000,"model":"pinned","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"Jakarta\"}"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-2","object":"chat.completion.chunk","created":1790000000,"model":"pinned","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: {"id":"chatcmpl-2","object":"chat.completion.chunk","created":1790000000,"model":"pinned","choices":[],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}
+
+data: [DONE]
+

@@ -1,0 +1,2 @@
+data: {"id":"chatcmpl-4","object":"chat.completion.chunk","created":1790000000,"model":"pinned","choices":[{"index":0,"delta":{"role":"assistant","content":"truncated"},"finish_reason":null}]}
+

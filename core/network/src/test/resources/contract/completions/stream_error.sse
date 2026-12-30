@@ -1,0 +1,5 @@
+event: error
+data: {"error":{"message":"invalid request: echo is not supported","type":"server_error","param":null,"code":"stream_error"}}
+
+data: [DONE]
+
