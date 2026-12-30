@@ -49,6 +49,9 @@ interface CredentialDao {
     @Query("SELECT * FROM credentials WHERE profile_id = :profileId ORDER BY created_at ASC")
     fun observeForProfile(profileId: String): Flow<List<CredentialEntity>>
 
+    @Query("SELECT * FROM credentials WHERE profile_id = :profileId ORDER BY created_at ASC")
+    suspend fun getForProfile(profileId: String): List<CredentialEntity>
+
     @Query(
         "SELECT * FROM credentials WHERE profile_id = :profileId AND kind = :kind " +
             "AND status = :activeStatus LIMIT 1"

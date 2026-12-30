@@ -2,7 +2,10 @@ package id.instrumen.android
 
 import android.app.Application
 import id.instrumen.android.di.appModule
+import id.instrumen.android.di.repositoryModule
 import id.instrumen.core.common.di.coreCommonModule
+import id.instrumen.core.database.di.databaseModule
+import id.instrumen.core.datastore.di.storageModule
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
 
@@ -11,7 +14,7 @@ class InstrumenApplication : Application() {
         super.onCreate()
         startKoin {
             androidContext(this@InstrumenApplication)
-            modules(coreCommonModule, appModule)
+            modules(coreCommonModule, databaseModule, storageModule, repositoryModule, appModule)
         }
     }
 }
