@@ -26,7 +26,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import id.instrumen.core.designsystem.theme.InstrumenTheme
-import id.instrumen.features.placeholder.InstrumenPlaceholderScreen
+import id.instrumen.features.presentation.ChatScreen
 import id.instrumen.features.presentation.ConnectionsScreen
 import id.instrumen.features.presentation.ModelsScreen
 import id.instrumen.features.presentation.SettingsScreen
@@ -92,7 +92,7 @@ private fun InstrumenApp() {
             modifier = Modifier.padding(padding)
         ) {
             composable("connections") { ConnectionsScreen() }
-            composable("chat") { InstrumenPlaceholderScreen() }
+            composable("chat") { ChatScreen() }
             composable("models") { ModelsScreen() }
             composable("settings") { SettingsScreen() }
         }

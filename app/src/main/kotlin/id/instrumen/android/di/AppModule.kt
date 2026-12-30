@@ -1,6 +1,10 @@
 package id.instrumen.android.di
 
 import id.instrumen.android.data.ApiConnectionTester
+import id.instrumen.android.data.AppChatRepository
+import id.instrumen.android.data.GenerationCoordinator
+import id.instrumen.android.data.GenerationDeps
+import id.instrumen.android.data.QuotaRecorder
 import id.instrumen.android.data.AppCredentialSaver
 import id.instrumen.android.data.AppModelsStore
 import id.instrumen.android.data.AppProfileStore
@@ -12,6 +16,8 @@ import id.instrumen.core.datastore.security.CredentialProvider
 import id.instrumen.core.datastore.security.CredentialRef
 import id.instrumen.core.network.ApiClientFactory
 import id.instrumen.features.domain.AddApiKeyUseCase
+import id.instrumen.features.domain.ChatRepository
+import id.instrumen.features.domain.GenerationController
 import id.instrumen.features.domain.ConnectionTester
 import id.instrumen.features.domain.CredentialSaver
 import id.instrumen.features.domain.DeleteProfileUseCase
@@ -27,7 +33,15 @@ import org.koin.dsl.module
  * lintas modul (metadata Room + secret Keystore) dan lookup kredensial
  * untuk [CredentialProvider] (`02` §8).
  */
-val appModule = module { }
+val appModule = module {
+    // Scope aplikasi untuk GenerationCoordinator: stream tetap berjalan
+    // melewati rotasi/navigasi (02 §5.2); hidup mengikuti proses aplikasi.
+    single<kotlinx.coroutines.CoroutineScope> {
+        kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+        )
+    }
+}
 
 val repositoryModule = module {
     single<CredentialMetadataLookup> {
@@ -54,7 +68,22 @@ val repositoryModule = module {
             clock = get<Clock>()
         )
     }
-    single { ApiClientFactory() }
+    single { QuotaRecorder(get(), get(), get()) }
+    single {
+        val recorder = get<QuotaRecorder>()
+        ApiClientFactory(onQuotaSnapshot = recorder::onSnapshot)
+    }
+    single<ChatRepository> {
+        AppChatRepository(get(), get(), get())
+    }
+    single {
+        GenerationDeps(
+            get(), get(), get(), get(), get(), get(), get(), get()
+        )
+    }
+    single<GenerationController> {
+        GenerationCoordinator(get())
+    }
     single<ProfileStore> { AppProfileStore(get(), get(), get(), get()) }
     single<ConnectionTester> { ApiConnectionTester(get()) }
     single<CredentialSaver> { AppCredentialSaver(get()) }
