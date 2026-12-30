@@ -1,6 +1,6 @@
 # ROADMAP — Aplikasi Android Native Klien Orkestra
 
-> Status: **Fase 0 selesai 2026-12-29. Fase 1 (P0) dan Fase 2 (P1) selesai 2026-12-30. Fase 3 (P2) selesai 2026-12-30 (PR #4 ter-merge `f9e98d1`; D4 parser manual, ADR-0004) — langkah berikutnya Fase 4 (P3)**
+> Status: **Fase 0 selesai 2026-12-29. Fase 1 (P0), Fase 2 (P1), dan Fase 3 (P2) selesai 2026-12-30. Fase 4 (P3) selesai 2026-12-30 kecuali smoke emulator→server nyata yang tertunda (PR #6 ter-merge `03a6264`; D4 parser manual, ADR-0004) — langkah berikutnya Fase 5 (P4)**
 > Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-29 (lihat §2.5–§2.6) · Fase 0 selesai 2026-12-29 (ADR-0003, termasuk D12 simulator Linux) · Keputusan terkunci: D1, D2, D3, D4 (parser SSE manual, ADR-0004), D5, D6, D9, D10 (CLI-only), D11 (SDK 33), D12 (apksim/droidsim di Linux; di Windows AVD API 33 via `verify.ps1`); tersisa D7 (P4)
 > Sinkronisasi server: HEAD repo server `f98b751956a935d0720b3ff3f4184c4d0580f51b` (2026-12-29) — kontrak `docs/01` terverifikasi cocok dengan kode (perubahan sejak `ae3b2648…` murni rename `proctor` → `orkestra`, tanpa perubahan logika); dokumen konteks server yang dibutuhkan sudah disalin ke `docs/architecture/` dan `docs/harness/` di workspace ini sebagai snapshot historis (lihat §2.5–§2.6)
 > Sumber analisa: `docs/00-preparation-architecture.md`, `docs/01-api-contract.md`, `docs/02-room-and-state-design.md`, `docs/03-external-project-roadmap.md`, `docs/04-tech-stack.md`, `docs/README.md`
@@ -544,21 +544,32 @@ ke **server nyata**, dengan keamanan kredensial penuh.
 
 **Tugas:**
 
-- [ ] Layar Connections: profil (dua base URL, auth mode), tambah key (paste → validasi regex
+- [x] Layar Connections: profil (dua base URL, auth mode), tambah key (paste → validasi regex
       `^llm_(dev|test|live)_[0-9a-f]{8}\.[A-Za-z0-9]{43}$` → uji `GET /v1/models` → simpan
       Keystore), ganti/hapus key & profil, instruksi `orkestra-admin` (tanpa form admin),
       "Tes koneksi" (`/healthz`, `/readyz`). Layar input key memakai `FLAG_SECURE`.
-- [ ] Layar Models: cache Room + refresh hemat kuota (manual/≥5 menit), detail, pilih default.
-- [ ] Navigasi utama (Connections, Chat placeholder, Models, Pengaturan) + state loading/error/empty.
-- [ ] Use case: `TestConnectionUseCase`, `LoadModelsUseCase`; repository profil/kredensial.
+- [x] Layar Models: cache Room + refresh hemat kuota (manual/≥5 menit), detail, pilih default.
+- [x] Navigasi utama (Connections, Chat placeholder, Models, Pengaturan) + state loading/error/empty.
+- [x] Use case: `TestConnectionUseCase`, `LoadModelsUseCase` (+ `AddApiKeyUseCase`,
+      `DeleteProfileUseCase`); repository profil/kredensial.
 
 **Gerbang selesai:**
 
-- [ ] Test VM/UDF: tambah key valid/invalid (200/401/403 MockWebServer), ganti key,
-      hapus profil menghapus entri Keystore.
+- [x] Test VM/UDF: tambah key valid/invalid (200/401/403 MockWebServer), ganti key,
+      hapus profil menghapus entri Keystore. *Unit test VM/use-case di `features` +
+      integrasi instrumented MockWebServer di `app/androidTest` (stack nyata P1+P2).*
 - [ ] **Smoke test server nyata**: emulator `10.0.2.2:3000` (dan `adb reverse` untuk perangkat
       fisik) → health/ready/models tampil; key tetap aman setelah app restart; Logcat bersih
       dari secret selama alur tambah/uji key.
+      *TERTUNDA disengaja 2026-12-30: AVD host dimatikan atas permintaan pemilik sesi
+      (kecepatan iterasi). Pengganti sementara: integrasi MockWebServer + 21 test apksim CI
+      hijau. Smoke emulator→server orkestra nyata wajib menyusul sebelum penerimaan P3 penuh
+      (dibawa ke gerbang P4/P7 bila belum sempat).*
+
+*Bukti Fase 4 (2026-12-30, branch `feat/fase4-p3-connections-models`, PR #6 ter-merge
+`03a6264`): lokal detekt/ktlint/unit hijau (tanpa AVD); CI PR run `52746460675` hijau —
+log apksim `21 tests … 21 passed`, `apksim tests executed: 21` — dan CI `main` run
+`52747187962` hijau. Checkpoint awal: tag `checkpoint-sebelum-fase4-p3` (`d18a0a5`).*
 
 ### Fase 5 — P4: Chat Core (Riwayat, JSON, SSE, Stop, Sampling)
 
@@ -743,10 +754,12 @@ tanpa URL embed.
    Fase 1, dan Fase 2 selesai — gerbang lokal (`scripts/verify.ps1`) dan CI GitHub hijau;
    Fase 2 ter-merge via PR #1 (`b214f80`) dan checkpoint awalnya adalah tag
    `checkpoint-sebelum-fase2-p1`.**
-4. Lanjut **Fase 4 (P3)** — Connections, Models & vertical slice pertama. D4 (SSE)
-   sudah diputuskan di Fase 2: parser manual (ADR-0004); D7 (paging) tetap untuk P4.
+4. Lanjut **Fase 5 (P4)** — Chat core. D4 (SSE) sudah diputuskan di Fase 2: parser manual
+   (ADR-0004); D7 (paging) diputuskan di P4.
    **Status 2026-12-30: Fase 3 (P2) selesai** — Room v1, DataStore & Keystore hijau di
-   AVD lokal maupun apksim CI (PR #4, `f9e98d1`; checkpoint `checkpoint-sebelum-fase3-p2`).
+   AVD lokal maupun apksim CI (PR #4, `f9e98d1`).
+   **Fase 4 (P3) selesai kecuali smoke emulator→server nyata** (tertunda disengaja, AVD
+   dimatikan atas permintaan pemilik; PR #6, `03a6264`; checkpoint `checkpoint-sebelum-fase4-p3`).
 
 *Dokumen ini adalah rencana kerja bertahap sekaligus catatan bukti tiap fase; setiap
 gerbang yang hijau dicatat di seksi fasenya dengan commit buktinya.*
