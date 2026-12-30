@@ -9,18 +9,18 @@ package id.otodidak.core.model
  */
 sealed interface AppResult<out T> {
     data class Success<T>(
-        val value: T,
+        val value: T
     ) : AppResult<T>
 
     data class Failure(
-        val error: AppError,
+        val error: AppError
     ) : AppResult<Nothing>
 }
 
 data class AppError(
     val kind: Kind,
     val message: String? = null,
-    val requestId: String? = null,
+    val requestId: String? = null
 ) {
     enum class Kind {
         UNKNOWN,
@@ -33,7 +33,7 @@ data class AppError(
         PAYLOAD_TOO_LARGE,
         SERVER,
         STREAM,
-        CREDENTIALS,
+        CREDENTIALS
     }
 }
 
