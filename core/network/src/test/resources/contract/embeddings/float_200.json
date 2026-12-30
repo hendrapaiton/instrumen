@@ -1,0 +1,1 @@
+{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.5,-0.25,1.0,0.0]}],"model":"pinned-embed","usage":{"prompt_tokens":4,"completion_tokens":0,"total_tokens":4}}

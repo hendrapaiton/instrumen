@@ -1,0 +1,4 @@
+data: {"type":"response.output_text.delta","id":"resp_18f2c1a3b7d_1","delta":"Ha","created_at":1790000000,"model":"pinned"}
+
+event: error
+data: {"error":{"message":"generation failed","type":"server_error","param":null,"code":"stream_error"}}

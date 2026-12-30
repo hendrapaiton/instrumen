@@ -1,0 +1,5 @@
+: keep-alive
+data: {"id":"chatcmpl-6","object":"chat.completion.chunk","created":1790000000,"model":"pinned","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}
+
+data: [DONE]
+

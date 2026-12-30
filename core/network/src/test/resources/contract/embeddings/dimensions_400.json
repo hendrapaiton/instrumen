@@ -1,0 +1,1 @@
+{"error":{"message":"dimensions must match native embedding size","type":"invalid_request_error","param":"dimensions","code":"invalid_value"}}
