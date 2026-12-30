@@ -1,10 +1,10 @@
 # ROADMAP — Aplikasi Android Native Klien Orkestra
 
-> Status: **Dokumen analisa & roadmap — BELUM ada kode yang dibangun**
-> Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-29 (lihat §2.5–§2.6) · Fase 0 selesai 2026-12-29 (ADR-0003, termasuk D12 simulator Linux) · Keputusan terkunci: D1, D2, D3, D5, D6, D9, D10 (CLI-only), D11 (SDK 33), D12 (apksim/droidsim di Linux); tersisa D4 (P1) dan D7 (P4)
+> Status: **Fase 0 selesai 2026-12-29. Fase 1 (P0) ter-bootstrap & ter-commit — gerbang lokal hijau di Windows 2026-12-30 (`scripts/verify.ps1`: assemble + unit test + lint + detekt + ktlint + instrumented di AVD API 33, tanpa apksim); remote GitHub + CI (D9) belum dibuat**
+> Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-29 (lihat §2.5–§2.6) · Fase 0 selesai 2026-12-29 (ADR-0003, termasuk D12 simulator Linux) · Keputusan terkunci: D1, D2, D3, D5, D6, D9, D10 (CLI-only), D11 (SDK 33), D12 (apksim/droidsim di Linux; di Windows AVD API 33 via `verify.ps1`); tersisa D4 (P1) dan D7 (P4)
 > Sinkronisasi server: HEAD repo server `f98b751956a935d0720b3ff3f4184c4d0580f51b` (2026-12-29) — kontrak `docs/01` terverifikasi cocok dengan kode (perubahan sejak `ae3b2648…` murni rename `proctor` → `orkestra`, tanpa perubahan logika); dokumen konteks server yang dibutuhkan sudah disalin ke `docs/architecture/` dan `docs/harness/` di workspace ini sebagai snapshot historis (lihat §2.5–§2.6)
 > Sumber analisa: `docs/00-preparation-architecture.md`, `docs/01-api-contract.md`, `docs/02-room-and-state-design.md`, `docs/03-external-project-roadmap.md`, `docs/04-tech-stack.md`, `docs/README.md`
-> Prinsip: dokumen ini adalah *rencana kerja bertahap*. Tidak ada proyek Gradle/Kotlin yang dibuat pada tahap ini.
+> Prinsip: dokumen ini adalah *rencana kerja bertahap* dan acuan urutan fase. Proyek Gradle/Kotlin Fase 1 sudah ter-bootstrap di repo ini (lihat §4 Fase 1); kode fitur dimulai mengikuti gerbang tiap fase.
 
 ---
 
@@ -389,27 +389,44 @@ fitur apa pun ditulis.
 
 **Tugas:**
 
-- [ ] Bootstrap repo: Kotlin DSL, version catalog (`gradle/libs.versions.toml`, tanpa
-      wildcard), Gradle wrapper dipin, `.gitignore` (signing, `local.properties`).
-- [ ] Struktur modul `app` + `core:common/model/network/database/datastore/designsystem`
-      + `feature:*` (atau `:features` awal per D6, batas layer tetap wajib).
-- [ ] `MainActivity` Compose kosong + Material 3 theme (designsystem) + Navigation Compose;
+- [x] Bootstrap repo: Kotlin DSL, version catalog (`gradle/libs.versions.toml`, tanpa
+      wildcard), Gradle wrapper dipin **8.2.1** (commit `7d0584b` — sebelumnya 9.7.1,
+      tidak kompatibel AGP 8.2.2), `.gitignore` (signing, `local.properties`).
+- [x] Struktur modul `app` + `core:common/model/network/database/datastore/designsystem`
+      + `:features` awal per D6 (dipecah menjadi `feature:*` sebelum P7; batas layer
+      `presentation → domain ← data` berlaku sejak domain/data ada mulai P1/P2).
+- [x] `MainActivity` Compose kosong + Material 3 theme (designsystem) + Navigation Compose;
       `startKoin` dengan modul dasar; `DispatcherProvider`, `Clock`, `AppResult`/`AppError`
       di `core:common`/`core:model`.
-- [ ] Konfigurasi `debug`/`release`: R8 + shrink resources (aturan keep serializer/Retrofit),
-      signing dari `keystore.properties` di luar Git.
-- [ ] Keamanan build sejak awal: `allowBackup=false` + backup/data-extraction rules,
+- [x] Konfigurasi `debug`/`release`: R8 + shrink resources (aturan keep serializer/Retrofit),
+      signing dari `keystore.properties` di luar Git (release tanpa berkas itu unsigned
+      untuk gerbang CI).
+- [x] Keamanan build sejak awal: `allowBackup=false` + backup/data-extraction rules,
       `network_security_config.xml` (release cleartext `false`; debug hanya host lokal).
 - [ ] CI: `assembleDebug`, `assembleRelease`, `testDebugUnitTest`, `lintDebug`, `detekt`,
       `ktlintCheck` pada setiap PR; instrumented terjadwal **di apksim Linux** (D12, bukan
       AVD) — pin versi image `ghcr.io/aglose/apksim` dan jalankan `instrument.py` atas APK
-      aplikasi + APK androidTest.
+      aplikasi + APK androidTest. *Status 2026-12-30: belum ada remote/CI (D9, langkah
+      berikutnya); gerbang lokalnya sudah ada dua — `scripts/verify.sh` (Linux/apksim)
+      dan `scripts/verify.ps1` (Windows, instrumented di AVD API 33 tanpa apksim).*
 
 **Gerbang selesai:**
 
-- [ ] Seluruh gerbang CI hijau; app terinstal dan **terbuka di apksim Linux** (D12: simulator headless, bukan AVD/emulator; gerbang "API terbaru" `03` digantikan batas ini).
-- [ ] `checkModules`/`verify()` Koin lulus untuk graf dasar.
-- [ ] Release terverifikasi tidak mengizinkan cleartext; backup rules terpasang.
+- [ ] Seluruh gerbang CI hijau *(belum: menunggu remote + CI, D9)*; app terinstal dan
+      **terbuka di apksim Linux** (D12) — *bukti Windows 2026-12-30: app terinstal &
+      instrumented test lulus di **AVD API 33** via `verify.ps1` → `VERIFY OK`
+      (commit `1e7d7ef`); bukti apksim Linux menyusul saat gerbang WSL dijalankan.*
+- [x] `checkModules`/`verify()` Koin lulus untuk graf dasar (unit test
+      `CoreCommonModuleTest` hijau dalam `testDebugUnitTest`).
+- [x] Release terverifikasi tidak mengizinkan cleartext; backup rules terpasang
+      *(terkonfigurasi di manifest/XML; `assembleRelease` hijau — belum ada test
+      runtime khusus)*.
+
+*Bukti Fase 1 di Windows (2026-12-30): checkpoint `e088acb` (tag
+`checkpoint-fase1-windows`) → `7d0584b` wrapper 8.2.1 → `65dfdd8` ktlintFormat →
+`1e7d7ef` verify.ps1 + emoji2 force di root. Gerbang penuh hijau:
+`assembleDebug assembleRelease testDebugUnitTest lintDebug detekt ktlintCheck`
++ `connectedDebugAndroidTest` di `androbalap_api33`.*
 
 ### Fase 2 — P1: Kontrak Jaringan & Fixture (MockWebServer)
 
@@ -665,7 +682,11 @@ tanpa URL embed.
    dokumen Q5–Q8, putuskan nasib salinan snapshot (Q9), kunci matriks versi kompatibel
    compileSdk 33 + JDK 17 (D2) dan `namespace` AGP. Bukti server uji (G9) dan applicationId
    (D1) sudah selesai pada audit QA 2026-12-29 — tidak perlu diulang.
-3. Baru setelah Fase 0 hijau, mulai Fase 1 (bootstrap). Tidak ada kode sebelum langkah 1–2.
+3. Baru setelah Fase 0 hijau, mulai Fase 1 (bootstrap). **Status 2026-12-30: Fase 0
+   selesai, Fase 1 ter-bootstrap dan gerbang lokalnya hijau di Windows
+   (`scripts/verify.ps1`); yang tersisa dari Fase 1 adalah remote GitHub + CI (D9).**
+4. Setelah CI hijau, lanjut **Fase 2 (P1)** — kontrak jaringan & fixture MockWebServer;
+   putuskan D4 (SSE) di sana.
 
-*Dokumen ini sengaja hanya berisi analisa dan rencana. Pembuatan kode dimulai pada
-Fase 1 setelah roadmap disetujui.*
+*Dokumen ini adalah rencana kerja bertahap sekaligus catatan bukti tiap fase; setiap
+gerbang yang hijau dicatat di seksi fasenya dengan commit buktinya.*
