@@ -17,25 +17,26 @@ class ChatValidatorTest {
         assertTrue(result is AppResult.Success)
     }
 
+    private fun paramOf(result: AppResult<Unit>): String? =
+        (result as AppResult.Failure).error.param
+
     @Test
     fun outOfRangeSamplingFailsWithParam() {
         assertEquals(
             "temperature",
-            (ChatRequestValidator.validateSampling(SamplingParams(temperature = -0.1f)) as AppResult.Failure).error.param
+            paramOf(ChatRequestValidator.validateSampling(SamplingParams(temperature = -0.1f)))
         )
         assertEquals(
             "top_p",
-            (ChatRequestValidator.validateSampling(SamplingParams(topP = 0f)) as AppResult.Failure).error.param
+            paramOf(ChatRequestValidator.validateSampling(SamplingParams(topP = 0f)))
         )
         assertEquals(
             "top_k",
-            (ChatRequestValidator.validateSampling(SamplingParams(topK = 0)) as AppResult.Failure).error.param
+            paramOf(ChatRequestValidator.validateSampling(SamplingParams(topK = 0)))
         )
         assertEquals(
             "repetition_penalty",
-            (ChatRequestValidator.validateSampling(
-                SamplingParams(repetitionPenalty = Float.NaN)
-            ) as AppResult.Failure).error.param
+            paramOf(ChatRequestValidator.validateSampling(SamplingParams(repetitionPenalty = Float.NaN)))
         )
     }
 
