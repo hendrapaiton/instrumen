@@ -1,16 +1,21 @@
 name: CI
 
-# Gerbang mutu Fase 1 (D9): cermin script lokal verify.sh (Linux) dan
-# verify.ps1 (Windows). Instrumented test di apksim hanya terjadwal/manual
-# di Linux (D12); di Windows instrumented dijalankan lokal di AVD API 33
-# oleh verify.ps1 tanpa -SkipInstrumented.
+# Gerbang mutu Fase 1 (D9), disederhanakan menjadi 2 job:
+# - Linux: verify.sh penuh termasuk instrumented test di apksim (D12,
+#   image terpin di scripts/verify.sh) pada setiap push/PR — run manual
+#   terbukti ~2 menit sehingga tidak perlu job gates terpisah.
+# - Windows: verify.ps1 -SkipInstrumented (cermin verify.sh tanpa
+#   instrumented); instrumented di AVD API 33 tetap dijalankan lokal
+#   oleh verify.ps1 penuh, karena akselerasi emulator di runner
+#   windows-latest tidak terjamin dan rawan flaky.
 
 on:
   push:
     branches: [main]
   pull_request:
   schedule:
-    # Mingguan, Senin 01:00 UTC — menjalankan juga tahap apksim Linux.
+    # Mingguan, Senin 01:00 UTC — regresi apksim/toolchain terdeteksi
+    # berkala meski tidak ada push.
     - cron: '0 1 * * 1'
   workflow_dispatch:
 
@@ -48,36 +53,8 @@ jobs:
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File scripts/verify.ps1 -SkipInstrumented
 
-  linux-gates:
-    name: Linux gates (Gradle)
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    env:
-      APKSIM_SKIP: '1'
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-
-      - name: Install Android SDK 33
-        run: |
-          SDK="${ANDROID_HOME:-$HOME/Android/Sdk}"
-          SDKMANAGER="$(command -v sdkmanager || echo "$SDK/cmdline-tools/latest/bin/sdkmanager")"
-          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" --sdk_root="$SDK" "platforms;android-33" "build-tools;34.0.0" "platform-tools"
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-
-      - name: Gradle gates (apksim dilewati; lihat job apksim terjadwal)
-        run: bash scripts/verify.sh
-
   linux-apksim:
-    name: Linux instrumented (apksim, D12)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    name: Linux gates + apksim (Gradle)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

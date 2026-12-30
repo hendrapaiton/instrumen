@@ -408,9 +408,10 @@ fitur apa pun ditulis.
       AVD) — pin versi image `ghcr.io/aglose/apksim` dan jalankan `instrument.py` atas APK
       aplikasi + APK androidTest. *Selesai 2026-12-30 (D9): remote GitHub
       `hendrapaiton/instrumen`, workflow `.github/workflows/ci.yml` (commit `6d9ec70`,
-      diperbaiki mode-exec `8cb41d4`) — job Windows (cermin `verify.ps1 -SkipInstrumented`),
-      Linux (cermin `verify.sh`, apksim dilewati), dan Linux-apksim terjadwal mingguan/manual
-      (image terpin `ghcr.io/aglose/apksim:0.109.0`). Branch protection `main` terpasang
+      diperbaiki mode-exec `8cb41d4`) — disederhanakan 2026-12-30 menjadi 2 job: Windows
+      (cermin `verify.ps1 -SkipInstrumented`; AVD tetap lokal) dan Linux `verify.sh` penuh
+      termasuk apksim di setiap push/PR (image terpin `ghcr.io/aglose/apksim:0.109.0`;
+      jadwal mingguan/manual tetap ada). Branch protection `main` terpasang
       (wajib PR + kedua status check; repo dibuat publik oleh pemilik agar protection tersedia
       di plan free — target privat D9 berubah menjadi publik).*
 
