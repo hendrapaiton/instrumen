@@ -671,6 +671,14 @@ tanpa URL embed.
 
 - Setiap PR: `assembleDebug`, `testDebugUnitTest`, `lintDebug`, `detekt`, `ktlintCheck`,
   `assembleRelease` (instruksi persis mengikuti konfigurasi repo Android).
+- **Setiap fase wajib lolos GitHub Actions sebelum merge:** kedua job
+  (`Windows gates (Gradle)` + `Linux gates + apksim (Gradle)`) adalah required
+  status check (strict) pada branch protection `main`. Tahap apksim wajib di CI
+  (`APKSIM_REQUIRED=1` pada job Linux: skip/tanpa Docker/0 test yang tereksekusi
+  = gagal). Test instrumented yang Android-specific (Room/Keystore/dst.)
+  ditempatkan di `app/src/androidTest` agar benar-benar berjalan di apksim;
+  `verify.sh` menolak test instrumented di `src/androidTest` modul lain saat
+  mode required.
 - Perubahan DTO/endpoint **wajib** fixture + test kontrak; perubahan skema Room **wajib**
   naik versi + migration test (`03` §6).
 - Tidak ada PR yang memperkenalkan: secret di log/Room, retry otomatis POST generasi,
