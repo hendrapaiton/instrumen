@@ -1,10 +1,25 @@
 package id.instrumen.android.di
 
+import id.instrumen.android.data.ApiConnectionTester
+import id.instrumen.android.data.AppCredentialSaver
+import id.instrumen.android.data.AppModelsStore
+import id.instrumen.android.data.AppProfileStore
+import id.instrumen.android.data.AppSettingsStore
 import id.instrumen.android.data.CredentialRepository
 import id.instrumen.core.common.Clock
 import id.instrumen.core.datastore.security.CredentialMetadataLookup
 import id.instrumen.core.datastore.security.CredentialProvider
 import id.instrumen.core.datastore.security.CredentialRef
+import id.instrumen.core.network.ApiClientFactory
+import id.instrumen.features.domain.AddApiKeyUseCase
+import id.instrumen.features.domain.ConnectionTester
+import id.instrumen.features.domain.CredentialSaver
+import id.instrumen.features.domain.DeleteProfileUseCase
+import id.instrumen.features.domain.LoadModelsUseCase
+import id.instrumen.features.domain.ModelsStore
+import id.instrumen.features.domain.ProfileStore
+import id.instrumen.features.domain.SettingsStore
+import id.instrumen.features.domain.TestConnectionUseCase
 import org.koin.dsl.module
 
 /**
@@ -39,4 +54,14 @@ val repositoryModule = module {
             clock = get<Clock>()
         )
     }
+    single { ApiClientFactory() }
+    single<ProfileStore> { AppProfileStore(get(), get(), get(), get()) }
+    single<ConnectionTester> { ApiConnectionTester(get()) }
+    single<CredentialSaver> { AppCredentialSaver(get()) }
+    single<ModelsStore> { AppModelsStore(get(), get(), get(), get(), get(), get()) }
+    single<SettingsStore> { AppSettingsStore(get()) }
+    single { TestConnectionUseCase(get(), get(), get()) }
+    single { LoadModelsUseCase(get()) }
+    single { AddApiKeyUseCase(get(), get()) }
+    single { DeleteProfileUseCase(get()) }
 }
