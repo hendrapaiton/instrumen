@@ -40,6 +40,13 @@ import id.instrumen.features.domain.ConnectionHealth
 import id.instrumen.features.domain.ProfileItem
 import org.koin.androidx.compose.koinViewModel
 
+private data class ProfileCardActions(
+    val onSelect: () -> Unit,
+    val onSetActive: () -> Unit,
+    val onTest: () -> Unit,
+    val onDelete: () -> Unit
+)
+
 /** Layar Koneksi P3: profil ganda, tes koneksi, dan siklus hidup API key. */
 @Composable
 fun ConnectionsScreen(viewModel: ConnectionsViewModel = koinViewModel()) {
@@ -49,13 +56,7 @@ fun ConnectionsScreen(viewModel: ConnectionsViewModel = koinViewModel()) {
     var showKeyForm by remember { mutableStateOf(false) }
     var profilePendingDelete by remember { mutableStateOf<ProfileItem?>(null) }
 
-    LaunchedEffect(viewModel) {
-        viewModel.effects.collect { effect ->
-            when (effect) {
-                is ConnectionsUiEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.text)
-            }
-        }
-    }
+    ConnectionsEffects(viewModel, snackbarHostState)
 
     Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
         Column(
@@ -68,76 +69,123 @@ fun ConnectionsScreen(viewModel: ConnectionsViewModel = koinViewModel()) {
         ) {
             Text(text = "Koneksi")
             if (state.isLoading) CircularProgressIndicator()
-            if (state.profiles.isEmpty() && !showCreateForm) {
-                Text("Belum ada profil. Buat profil pertama untuk menghubungkan server Orkestra.")
-                Button(onClick = { showCreateForm = true }) { Text("Buat profil") }
-            }
-            state.profiles.forEach { profile ->
-                ProfileCard(
-                    profile = profile,
-                    isActive = profile.id == state.activeProfileId,
-                    isSelected = profile.id == state.selectedProfileId,
-                    health = state.healthByProfile[profile.id],
-                    onSelect = { viewModel.onAction(ConnectionsUiAction.SelectProfile(profile.id)) },
-                    onSetActive = { viewModel.onAction(ConnectionsUiAction.SetActive(profile.id)) },
-                    onTest = { viewModel.onAction(ConnectionsUiAction.TestConnection(profile)) },
-                    onDelete = { profilePendingDelete = profile }
-                )
-            }
-            OutlinedButton(onClick = { showCreateForm = !showCreateForm }) {
-                Text(if (showCreateForm) "Tutup form profil" else "Tambah profil")
-            }
-            if (showCreateForm) {
-                CreateProfileForm(
-                    onCreate = { name, chat, embed, authMode ->
-                        viewModel.onAction(
-                            ConnectionsUiAction.CreateProfile(name, chat, embed, authMode)
-                        )
-                        showCreateForm = false
-                    }
-                )
-            }
-            val selected = state.profiles.firstOrNull { it.id == state.selectedProfileId }
-            if (selected != null) {
-                CredentialsSection(
-                    state = state,
-                    showKeyForm = showKeyForm,
-                    onToggleKeyForm = { showKeyForm = !showKeyForm },
-                    onSubmitKey = { raw ->
+            ProfilesSection(
+                state = state,
+                showCreateForm = showCreateForm,
+                onToggleCreateForm = { showCreateForm = !showCreateForm },
+                onCreateProfile = { name, chat, embed, authMode ->
+                    viewModel.onAction(ConnectionsUiAction.CreateProfile(name, chat, embed, authMode))
+                    showCreateForm = false
+                },
+                onRequestDelete = { profilePendingDelete = it }
+            )
+            SelectedProfileSection(
+                state = state,
+                showKeyForm = showKeyForm,
+                onToggleKeyForm = { showKeyForm = !showKeyForm },
+                onSubmitKey = { raw ->
+                    val selected = state.profiles.firstOrNull { it.id == state.selectedProfileId }
+                    if (selected != null) {
                         viewModel.onAction(ConnectionsUiAction.SubmitKey(selected, raw))
-                        showKeyForm = false
-                    },
-                    onDeleteCredential = { id ->
-                        viewModel.onAction(ConnectionsUiAction.DeleteCredential(id))
                     }
-                )
-            }
+                    showKeyForm = false
+                },
+                onDeleteCredential = { id ->
+                    viewModel.onAction(ConnectionsUiAction.DeleteCredential(id))
+                }
+            )
         }
     }
 
     profilePendingDelete?.let { profile ->
-        AlertDialog(
-            onDismissRequest = { profilePendingDelete = null },
-            title = { Text("Hapus profil?") },
-            text = {
-                Text(
-                    "Profil '${profile.name}' dan semua key di Keystore-nya akan dihapus. " +
-                        "Riwayat percakapan tidak ikut dihapus."
-                )
+        DeleteProfileDialog(
+            profile = profile,
+            onConfirm = {
+                viewModel.onAction(ConnectionsUiAction.DeleteProfile(profile.id))
+                profilePendingDelete = null
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.onAction(ConnectionsUiAction.DeleteProfile(profile.id))
-                        profilePendingDelete = null
-                    }
-                ) { Text("Hapus") }
-            },
-            dismissButton = {
-                TextButton(onClick = { profilePendingDelete = null }) { Text("Batal") }
-            }
+            onDismiss = { profilePendingDelete = null }
         )
     }
+}
+
+@Composable
+private fun ConnectionsEffects(
+    viewModel: ConnectionsViewModel,
+    snackbarHostState: SnackbarHostState
+) {
+    LaunchedEffect(viewModel) {
+        viewModel.effects.collect { effect ->
+            when (effect) {
+                is ConnectionsUiEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.text)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectedProfileSection(
+    state: ConnectionsUiState,
+    showKeyForm: Boolean,
+    onToggleKeyForm: () -> Unit,
+    onSubmitKey: (String) -> Unit,
+    onDeleteCredential: (String) -> Unit
+) {
+    val selected = state.profiles.firstOrNull { it.id == state.selectedProfileId }
+    if (selected != null) {
+        CredentialsSection(
+            state = state,
+            showKeyForm = showKeyForm,
+            onToggleKeyForm = onToggleKeyForm,
+            onSubmitKey = onSubmitKey,
+            onDeleteCredential = onDeleteCredential
+        )
+    }
+}
+
+@Composable
+private fun ProfilesSection(
+    state: ConnectionsUiState,
+    showCreateForm: Boolean,
+    onToggleCreateForm: () -> Unit,
+    onCreateProfile: (name: String, chat: String, embed: String?, authMode: AuthMode) -> Unit,
+    onRequestDelete: (ProfileItem) -> Unit
+) {
+    if (state.profiles.isEmpty() && !showCreateForm) {
+        Text("Belum ada profil. Buat profil pertama untuk menghubungkan server Orkestra.")
+        Button(onClick = onToggleCreateForm) { Text("Buat profil") }
+    }
+    state.profiles.forEach { profile ->
+        ProfileCardWithActions(profile, state, onRequestDelete)
+    }
+    OutlinedButton(onClick = onToggleCreateForm) {
+        Text(if (showCreateForm) "Tutup form profil" else "Tambah profil")
+    }
+    if (showCreateForm) {
+        CreateProfileForm(onCreate = onCreateProfile)
+    }
+}
+
+@Composable
+private fun ProfileCardWithActions(
+    profile: ProfileItem,
+    state: ConnectionsUiState,
+    onRequestDelete: (ProfileItem) -> Unit
+) {
+    val viewModel: ConnectionsViewModel = koinViewModel()
+    val actions = ProfileCardActions(
+        onSelect = { viewModel.onAction(ConnectionsUiAction.SelectProfile(profile.id)) },
+        onSetActive = { viewModel.onAction(ConnectionsUiAction.SetActive(profile.id)) },
+        onTest = { viewModel.onAction(ConnectionsUiAction.TestConnection(profile)) },
+        onDelete = { onRequestDelete(profile) }
+    )
+    ProfileCard(
+        profile = profile,
+        isActive = profile.id == state.activeProfileId,
+        isSelected = profile.id == state.selectedProfileId,
+        health = state.healthByProfile[profile.id],
+        actions = actions
+    )
 }
 
 @Composable
@@ -146,15 +194,12 @@ private fun ProfileCard(
     isActive: Boolean,
     isSelected: Boolean,
     health: ConnectionHealth?,
-    onSelect: () -> Unit,
-    onSetActive: () -> Unit,
-    onTest: () -> Unit,
-    onDelete: () -> Unit
+    actions: ProfileCardActions
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onSelect)
+            .clickable(onClick = actions.onSelect)
             .padding(4.dp)
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -167,12 +212,36 @@ private fun ProfileCard(
                     (health?.let { " · tes terakhir: ${if (it.reachable) "terjangkau" else "tidak terjangkau"}" } ?: "")
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onTest) { Text("Tes koneksi") }
-                if (!isActive) OutlinedButton(onClick = onSetActive) { Text("Jadikan aktif") }
-                OutlinedButton(onClick = onDelete) { Text("Hapus") }
+                OutlinedButton(onClick = actions.onTest) { Text("Tes koneksi") }
+                if (!isActive) OutlinedButton(onClick = actions.onSetActive) { Text("Jadikan aktif") }
+                OutlinedButton(onClick = actions.onDelete) { Text("Hapus") }
             }
         }
     }
+}
+
+@Composable
+private fun DeleteProfileDialog(
+    profile: ProfileItem,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Hapus profil?") },
+        text = {
+            Text(
+                "Profil '${profile.name}' dan semua key di Keystore-nya akan dihapus. " +
+                    "Riwayat percakapan tidak ikut dihapus."
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text("Hapus") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Batal") }
+        }
+    )
 }
 
 @Composable

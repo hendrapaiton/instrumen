@@ -18,8 +18,8 @@ class ApiConnectionTester(
     private val factory: ApiClientFactory
 ) : ConnectionTester {
 
-    override suspend fun testConnection(chatBaseUrl: String): AppResult<ConnectionHealth> {
-        val clients = when (
+    override suspend fun testConnection(chatBaseUrl: String): AppResult<ConnectionHealth> =
+        when (
             val created = factory.clientFor(
                 baseUrl = chatBaseUrl,
                 credentialId = null,
@@ -27,18 +27,27 @@ class ApiConnectionTester(
                 tokenProvider = AuthTokenProvider { null }
             )
         ) {
-            is AppResult.Success -> created.value
-            is AppResult.Failure -> return created
+            is AppResult.Failure -> created
+            is AppResult.Success -> probeHealth(created.value)
         }
-        val health = runApi { clients.health.healthz() }
-        if (health is AppResult.Failure) return health
-        return when (val ready = runApi { clients.health.readyz() }) {
+
+    private suspend fun probeHealth(
+        clients: id.instrumen.core.network.ApiClientSet
+    ): AppResult<ConnectionHealth> =
+        when (val health = runApi { clients.health.healthz() }) {
+            is AppResult.Failure -> health
+            is AppResult.Success -> probeReady(clients)
+        }
+
+    private suspend fun probeReady(
+        clients: id.instrumen.core.network.ApiClientSet
+    ): AppResult<ConnectionHealth> =
+        when (val ready = runApi { clients.health.readyz() }) {
             is AppResult.Success -> AppResult.Success(
                 ConnectionHealth(reachable = true, ready = ready.value.ready, readyModel = ready.value.model)
             )
             is AppResult.Failure -> AppResult.Success(ConnectionHealth(reachable = true, ready = false))
         }
-    }
 
     override suspend fun testKey(
         chatBaseUrl: String,

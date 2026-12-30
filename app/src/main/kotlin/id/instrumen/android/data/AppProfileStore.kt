@@ -54,23 +54,20 @@ class AppProfileStore(
         chatBaseUrl: String,
         embedBaseUrl: String?,
         authMode: AuthMode
+    ): AppResult<ProfileItem> = when (val validated = validateProfileInputs(name, chatBaseUrl, embedBaseUrl)) {
+        is AppResult.Failure -> validated
+        is AppResult.Success -> persistProfile(validated.value, authMode)
+    }
+
+    private suspend fun persistProfile(
+        validated: Triple<String, String, String?>,
+        authMode: AuthMode
     ): AppResult<ProfileItem> {
-        if (name.isBlank()) return validation("Nama profil wajib diisi")
-        val chat = when (val result = BaseUrlValidator.validate(chatBaseUrl)) {
-            is AppResult.Success -> result.value.trimEnd('/')
-            is AppResult.Failure -> return result
-        }
-        val embed = when {
-            embedBaseUrl.isNullOrBlank() -> null
-            else -> when (val result = BaseUrlValidator.validate(embedBaseUrl)) {
-                is AppResult.Success -> result.value.trimEnd('/')
-                is AppResult.Failure -> return result
-            }
-        }
+        val (profileName, chat, embed) = validated
         val now = clock.nowMillis()
         val entity = ServerProfileEntity(
             id = UUID.randomUUID().toString(),
-            name = name.trim(),
+            name = profileName,
             chatBaseUrl = chat,
             embedBaseUrl = embed,
             authMode = authMode,
@@ -123,20 +120,45 @@ class AppProfileStore(
         return AppResult.Success(Unit)
     }
 
-    private fun ServerProfileEntity.toItem(): ProfileItem = ProfileItem(
-        id = id,
-        name = name,
-        chatBaseUrl = chatBaseUrl,
-        embedBaseUrl = embedBaseUrl,
-        authMode = authMode,
-        defaultModel = defaultModel,
-        defaultEmbedModel = defaultEmbedModel,
-        lastHealth = lastHealth,
-        lastReadyModel = lastReadyModel,
-        lastConnectedAt = lastConnectedAt
-    )
-
-    private fun validation(message: String): AppResult.Failure = AppResult.Failure(
-        AppError(kind = AppError.Kind.VALIDATION, message = message)
-    )
 }
+
+private fun validateProfileInputs(
+    name: String,
+    chatBaseUrl: String,
+    embedBaseUrl: String?
+): AppResult<Triple<String, String, String?>> {
+    if (name.isBlank()) return validation("Nama profil wajib diisi")
+    return when (val chat = BaseUrlValidator.validate(chatBaseUrl)) {
+        is AppResult.Failure -> chat
+        is AppResult.Success -> validateEmbed(name.trim(), chat.value.trimEnd('/'), embedBaseUrl)
+    }
+}
+
+private fun validateEmbed(
+    name: String,
+    chatUrl: String,
+    embedBaseUrl: String?
+): AppResult<Triple<String, String, String?>> = when {
+    embedBaseUrl.isNullOrBlank() -> AppResult.Success(Triple(name, chatUrl, null))
+    else -> when (val embed = BaseUrlValidator.validate(embedBaseUrl)) {
+        is AppResult.Success -> AppResult.Success(Triple(name, chatUrl, embed.value.trimEnd('/')))
+        is AppResult.Failure -> embed
+    }
+}
+
+private fun ServerProfileEntity.toItem(): ProfileItem = ProfileItem(
+    id = id,
+    name = name,
+    chatBaseUrl = chatBaseUrl,
+    embedBaseUrl = embedBaseUrl,
+    authMode = authMode,
+    defaultModel = defaultModel,
+    defaultEmbedModel = defaultEmbedModel,
+    lastHealth = lastHealth,
+    lastReadyModel = lastReadyModel,
+    lastConnectedAt = lastConnectedAt
+)
+
+private fun validation(message: String): AppResult.Failure = AppResult.Failure(
+    AppError(kind = AppError.Kind.VALIDATION, message = message)
+)

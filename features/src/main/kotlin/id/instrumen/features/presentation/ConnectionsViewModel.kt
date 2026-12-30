@@ -110,81 +110,106 @@ class ConnectionsViewModel(
         when (action) {
             is ConnectionsUiAction.SelectProfile ->
                 mutableState.update { it.copy(selectedProfileId = action.profileId, credentials = emptyList()) }
-            is ConnectionsUiAction.SetActive -> viewModelScope.launch {
-                when (val result = profileStore.setActiveProfile(action.profileId)) {
-                    is AppResult.Success ->
-                        mutableEffects.tryEmit(ConnectionsUiEffect.ShowMessage("Profil aktif diganti"))
-                    is AppResult.Failure ->
-                        mutableEffects.tryEmit(messageOf(result, "Gagal mengganti profil aktif"))
-                }
+            is ConnectionsUiAction.SetActive -> handleSetActive(action.profileId)
+            is ConnectionsUiAction.CreateProfile -> handleCreateProfile(action)
+            is ConnectionsUiAction.DeleteProfile -> handleDeleteProfile(action.profileId)
+            is ConnectionsUiAction.TestConnection -> handleTestConnection(action.profile)
+            is ConnectionsUiAction.SubmitKey -> handleSubmitKey(action)
+            is ConnectionsUiAction.DeleteCredential -> handleDeleteCredential(action.credentialId)
+        }
+    }
+
+    private fun handleSetActive(profileId: String) {
+        viewModelScope.launch {
+            when (val result = profileStore.setActiveProfile(profileId)) {
+                is AppResult.Success ->
+                    mutableEffects.tryEmit(ConnectionsUiEffect.ShowMessage("Profil aktif diganti"))
+                is AppResult.Failure ->
+                    mutableEffects.tryEmit(messageOf(result, "Gagal mengganti profil aktif"))
             }
-            is ConnectionsUiAction.CreateProfile -> viewModelScope.launch {
-                when (val result = profileStore.createProfile(
-                    action.name, action.chatBaseUrl, action.embedBaseUrl, action.authMode
-                )) {
-                    is AppResult.Success -> {
-                        mutableState.update { it.copy(selectedProfileId = result.value.id) }
-                        mutableEffects.tryEmit(ConnectionsUiEffect.ShowMessage("Profil dibuat"))
-                    }
-                    is AppResult.Failure ->
-                        mutableEffects.tryEmit(messageOf(result, "Gagal membuat profil"))
+        }
+    }
+
+    private fun handleCreateProfile(action: ConnectionsUiAction.CreateProfile) {
+        viewModelScope.launch {
+            val result = profileStore.createProfile(
+                action.name, action.chatBaseUrl, action.embedBaseUrl, action.authMode
+            )
+            when (result) {
+                is AppResult.Success -> {
+                    mutableState.update { it.copy(selectedProfileId = result.value.id) }
+                    mutableEffects.tryEmit(ConnectionsUiEffect.ShowMessage("Profil dibuat"))
                 }
+                is AppResult.Failure ->
+                    mutableEffects.tryEmit(messageOf(result, "Gagal membuat profil"))
             }
-            is ConnectionsUiAction.DeleteProfile -> viewModelScope.launch {
-                when (val result = deleteProfile(action.profileId)) {
-                    is AppResult.Success -> {
-                        mutableState.update { state ->
-                            if (state.selectedProfileId == action.profileId) {
-                                state.copy(selectedProfileId = null, credentials = emptyList())
-                            } else {
-                                state
-                            }
-                        }
-                        mutableEffects.tryEmit(ConnectionsUiEffect.ShowMessage("Profil dihapus"))
-                    }
-                    is AppResult.Failure ->
-                        mutableEffects.tryEmit(messageOf(result, "Gagal menghapus profil"))
-                }
-            }
-            is ConnectionsUiAction.TestConnection -> viewModelScope.launch {
-                setLoading(true)
-                when (val result = testConnection(action.profile)) {
-                    is AppResult.Success -> {
-                        recordHealth(action.profile.id, result.value)
-                        val text = if (result.value.ready) {
-                            "Server terjangkau dan model siap"
+        }
+    }
+
+    private fun handleDeleteProfile(profileId: String) {
+        viewModelScope.launch {
+            when (val result = deleteProfile(profileId)) {
+                is AppResult.Success -> {
+                    mutableState.update { state ->
+                        if (state.selectedProfileId == profileId) {
+                            state.copy(selectedProfileId = null, credentials = emptyList())
                         } else {
-                            "Server terjangkau, model belum siap"
+                            state
                         }
-                        mutableEffects.tryEmit(ConnectionsUiEffect.ShowMessage(text))
                     }
-                    is AppResult.Failure -> {
-                        recordHealth(action.profile.id, ConnectionHealth(reachable = false, ready = false))
-                        mutableEffects.tryEmit(messageOf(result, "Tes koneksi gagal"))
-                    }
+                    mutableEffects.tryEmit(ConnectionsUiEffect.ShowMessage("Profil dihapus"))
                 }
-                setLoading(false)
+                is AppResult.Failure ->
+                    mutableEffects.tryEmit(messageOf(result, "Gagal menghapus profil"))
             }
-            is ConnectionsUiAction.SubmitKey -> viewModelScope.launch {
-                setLoading(true)
-                when (val result = addApiKey(action.profile, action.rawKey)) {
-                    is AppResult.Success -> {
-                        val text = if (result.value.chatOnlyScope) {
-                            "Key tersimpan (tanpa scope models:read — daftar model tidak tersedia)"
-                        } else {
-                            "Key tersimpan dan aktif"
-                        }
-                        mutableEffects.tryEmit(ConnectionsUiEffect.ShowMessage(text))
+        }
+    }
+
+    private fun handleTestConnection(profile: ProfileItem) {
+        viewModelScope.launch {
+            setLoading(true)
+            when (val result = testConnection(profile)) {
+                is AppResult.Success -> {
+                    recordHealth(profile.id, result.value)
+                    val text = if (result.value.ready) {
+                        "Server terjangkau dan model siap"
+                    } else {
+                        "Server terjangkau, model belum siap"
                     }
-                    is AppResult.Failure ->
-                        mutableEffects.tryEmit(messageOf(result, "Key ditolak server"))
+                    mutableEffects.tryEmit(ConnectionsUiEffect.ShowMessage(text))
                 }
-                setLoading(false)
+                is AppResult.Failure -> {
+                    recordHealth(profile.id, ConnectionHealth(reachable = false, ready = false))
+                    mutableEffects.tryEmit(messageOf(result, "Tes koneksi gagal"))
+                }
             }
-            is ConnectionsUiAction.DeleteCredential -> viewModelScope.launch {
-                credentialSaver.deleteCredential(action.credentialId)
-                mutableEffects.tryEmit(ConnectionsUiEffect.ShowMessage("Key dihapus"))
+            setLoading(false)
+        }
+    }
+
+    private fun handleSubmitKey(action: ConnectionsUiAction.SubmitKey) {
+        viewModelScope.launch {
+            setLoading(true)
+            when (val result = addApiKey(action.profile, action.rawKey)) {
+                is AppResult.Success -> {
+                    val text = if (result.value.chatOnlyScope) {
+                        "Key tersimpan (tanpa scope models:read — daftar model tidak tersedia)"
+                    } else {
+                        "Key tersimpan dan aktif"
+                    }
+                    mutableEffects.tryEmit(ConnectionsUiEffect.ShowMessage(text))
+                }
+                is AppResult.Failure ->
+                    mutableEffects.tryEmit(messageOf(result, "Key ditolak server"))
             }
+            setLoading(false)
+        }
+    }
+
+    private fun handleDeleteCredential(credentialId: String) {
+        viewModelScope.launch {
+            credentialSaver.deleteCredential(credentialId)
+            mutableEffects.tryEmit(ConnectionsUiEffect.ShowMessage("Key dihapus"))
         }
     }
 
