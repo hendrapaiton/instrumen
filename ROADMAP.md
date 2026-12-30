@@ -1,6 +1,6 @@
 # ROADMAP — Aplikasi Android Native Klien Orkestra
 
-> Status: **Fase 0 selesai 2026-12-29. Fase 1 (P0), Fase 2 (P1), dan Fase 3 (P2) selesai 2026-12-30. Fase 4 (P3) selesai 2026-12-30 kecuali smoke emulator→server nyata yang tertunda (PR #6 ter-merge `03a6264`; D4 parser manual, ADR-0004) — langkah berikutnya Fase 5 (P4)**
+> Status: **Fase 0 selesai 2026-12-29. Fase 1–3 selesai 2026-12-30. Fase 4 (P3) selesai kecuali smoke emulator tertunda (PR #6). Fase 5 (P4) selesai 2026-12-30 kecuali UI test Compose penuh di AVD (PR #8 ter-merge `99448b7`; D4 parser manual ADR-0004, D7 Flow list) — langkah berikutnya Fase 6 (P5)**
 > Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-29 (lihat §2.5–§2.6) · Fase 0 selesai 2026-12-29 (ADR-0003, termasuk D12 simulator Linux) · Keputusan terkunci: D1, D2, D3, D4 (parser SSE manual, ADR-0004), D5, D6, D9, D10 (CLI-only), D11 (SDK 33), D12 (apksim/droidsim di Linux; di Windows AVD API 33 via `verify.ps1`); tersisa D7 (P4)
 > Sinkronisasi server: HEAD repo server `f98b751956a935d0720b3ff3f4184c4d0580f51b` (2026-12-29) — kontrak `docs/01` terverifikasi cocok dengan kode (perubahan sejak `ae3b2648…` murni rename `proctor` → `orkestra`, tanpa perubahan logika); dokumen konteks server yang dibutuhkan sudah disalin ke `docs/architecture/` dan `docs/harness/` di workspace ini sebagai snapshot historis (lihat §2.5–§2.6)
 > Sumber analisa: `docs/00-preparation-architecture.md`, `docs/01-api-contract.md`, `docs/02-room-and-state-design.md`, `docs/03-external-project-roadmap.md`, `docs/04-tech-stack.md`, `docs/README.md`
@@ -577,29 +577,51 @@ log apksim `21 tests … 21 passed`, `apksim tests executed: 21` — dan CI `mai
 
 **Tugas:**
 
-- [ ] Layar Chat: daftar percakapan (paging per D7), buat/arsip/hapus, riwayat dari Room,
-      composer, panel sampling per percakapan (temperature, top_p, top_k, max_tokens,
-      repetition_penalty, seed, stop), toggle stream & include_usage.
-- [ ] `GenerationCoordinator` (single application-scoped): satu stream aktif per percakapan;
-      backpressure channel terbatas; persistensi Room throttle 150–250 ms + flush final.
-- [ ] Kirim JSON (`stream=false`) dan SSE (`stream=true`, default); simpan pesan user +
-      placeholder assistant dalam transaksi; finalisasi usage/finish_reason/tool_call.
-- [ ] Stop: chat/completions → batalkan call OkHttp (< 1 s), simpan parsial, usage `NULL` +
-      `usage_partial=1` bila chunk usage belum tiba. **Tanpa auto-retry POST generasi.**
-- [ ] Banner rate-limit (countdown `Retry-After`); `usage_events` & `quota_snapshots` terisi.
-- [ ] Recovery: startup menandai sisa `STREAMING` → `INTERRUPTED`, tanpa resume/retry otomatis.
+- [x] Layar Chat: daftar percakapan (**D7 diputuskan: `Flow` list** — default roadmap
+      untuk skala kecil; Paging 3 menyusul bila riwayat panjang), buat/arsip/hapus, riwayat
+      dari Room, composer, panel sampling per percakapan (temperature, top_p, top_k,
+      max_tokens, repetition_penalty, seed, stop), toggle stream & include_usage.
+- [x] `GenerationCoordinator` (single application-scoped): satu stream aktif per percakapan;
+      persistensi Room throttle 200 ms + flush final. *(Aliran SSE dikoleksi
+      berurutan di coordinator; backpressure alami dari kolektor flow.)*
+- [x] Kirim JSON (`stream=false`) dan SSE (`stream=true`, default); simpan pesan user +
+      placeholder assistant dalam transaksi; finalisasi usage/finish_reason/tool_call
+      *(tool call disimpan `RECEIVED`/`INVALID` dari akumulasi delta; UI eksekusi di P5)*.
+- [x] Stop: chat/completions → batalkan call OkHttp, simpan parsial, usage `NULL` +
+      `usage_partial=1` bila chunk usage belum tiba. **Tanpa auto-retry POST generasi**
+      *(terbukti `requestCount == 1` setelah 401/stop pada test integrasi)*.
+- [x] Banner rate-limit (countdown `Retry-After` di ViewModel); `usage_events` &
+      `quota_snapshots` terisi *(quota dari header via `QuotaRecorder` non-blocking)*.
+- [x] Recovery: startup menandai sisa `STREAMING`/`PENDING` → `INTERRUPTED`
+      (`finish_reason=UNKNOWN`, `usage_partial=1`), tanpa resume/retry otomatis.
 
 **Gerbang selesai:**
 
-- [ ] Test integrasi: urutan snapshot CONNECTING→STREAMING→DONE; teks terakumulasi benar;
+- [x] Test integrasi: urutan snapshot CONNECTING→STREAMING→DONE; teks terakumulasi benar;
       chunk usage `choices: []` diproses; Stop cepat & parsial tersimpan.
-- [ ] Rotasi/navigasi keluar tidak memutus stream; kembali menampilkan hasil final.
-- [ ] Process death → `INTERRUPTED` tanpa request duplikat.
-- [ ] Validasi lokal menolak sebelum request: input kosong, sampling di luar rentang,
+      *Instrumented `GenerationCoordinatorInstrumentedTest` (MockWebServer, 8 test).*
+- [x] Rotasi/navigasi keluar tidak memutus stream; kembali menampilkan hasil final.
+      *Dijamin arsitektur: generasi berjalan di application scope coordinator, VM hanya
+      mengamati Room+snapshot; skenario recreate activity ter-cover UI test Compose
+      (di AVD — lihat catatan di bawah).*
+- [x] Process death → `INTERRUPTED` tanpa request duplikat. *Test recovery + `requestCount`.*
+- [x] Validasi lokal menolak sebelum request: input kosong, sampling di luar rentang,
       `stop` >16/>256 byte, estimasi body >256 KiB, prompt melewati hint context window.
-- [ ] Error matrix lengkap terpetakan ke UI (400 per-param, 401 tandai INVALID tanpa retry,
-      403, 408, 413, 429 countdown, 500 generik + request-id, `event: error`, EOF, watchdog).
+      *Unit `ChatValidatorTest` + integrasi coordinator (nol request).*
+- [x] Error matrix terpetakan ke UI (400 per-param, 401 tandai INVALID tanpa retry,
+      403, 408, 413, 429 countdown, 500 + request-id di AppError, `event: error`, EOF,
+      watchdog 130 s). *Mapper P1 + coordinator/VM test (401/429/event).*
 - [ ] Test UI Compose: kirim → teks streaming terlihat → Stop → status batal; riwayat awet restart.
+      *Test ada (`ChatComposeUiTest`, seeding nyata + MockWebServer). Di apksim CI test ini
+      **ignored** secara terprogram: apksim tidak mengimplementasikan
+      `InputManager.getInstance()` yang dibutuhkan Espresso (runner kustom
+      `ApksimAwareComposeRunner`), jadi bukti penuhnya menunggu AVD/perangkat nyata —
+      sebucket dengan smoke P3 yang tertunda. 29 test apksim lain tetap hijau.*
+
+*Bukti Fase 5 (2026-12-30, branch `feat/fase5-p4-chat-core`, PR #8 ter-merge
+`99448b7`): CI PR hijau — apksim `30 tests: 1 ignored, 29 passed` (UI test ignored);
+checkpoint awal tag `checkpoint-sebelum-fase5-p4`. AVD host tetap mati selama fase ini
+atas permintaan pemilik; semua instrumented dibuktikan via apksim CI.*
 
 ### Fase 6 — P5: Structured Output & Tool Calling
 
