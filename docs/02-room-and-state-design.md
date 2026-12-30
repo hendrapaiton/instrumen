@@ -49,7 +49,7 @@ Konvensi umum:
 
 ## 3. Skema Tabel Room (versi 1)
 
-> File database: `otodidak.db` (Room, `exportSchema = true`, skema diekspor ke `schemas/` proyek Android). Nama tabel/kolom `snake_case`; nama properti Kotlin `camelCase` dengan `@ColumnInfo(name = "...")`.
+> File database: `instrumen.db` (Room, `exportSchema = true`, skema diekspor ke `schemas/` proyek Android). Nama tabel/kolom `snake_case`; nama properti Kotlin `camelCase` dengan `@ColumnInfo(name = "...")`.
 
 ### 3.1 `server_profiles`
 
@@ -457,7 +457,7 @@ Aturan retry: lihat `01-api-contract.md` §3. `401` tidak pernah di-retry untuk 
 ```text
 core:datastore
 ├── SettingsDataStore        (Preferences DataStore: active_profile_id, theme, default flags, retention)
-├── SecureKeyMaterial        (Android Keystore AES-256-GCM, alias "otodidak_credentials_key", non-exportable)
+├── SecureKeyMaterial        (Android Keystore AES-256-GCM, alias "instrumen_credentials_key", non-exportable)
 ├── KeystoreCredentialStore  (simpan/baca/hapus SecretEntry per credentialId; ciphertext di file privat
 │                             "credentials.bin" atau Preferences terpisah, bukan Room)
 └── CredentialProvider       (baca active credential untuk request; cache jangka pendek di memori;
@@ -508,7 +508,7 @@ Jangan menaruh API key, token, pepper, atau header apa pun di DataStore biasa.
 | Modul | Binding utama | Scope |
 |---|---|---|
 | `appModule` | `AppCoroutineScope` (SupervisorJob + IO), `GenerationCoordinator`, `Clock`, `DispatcherProvider` | single |
-| `databaseModule` | `Room.databaseBuilder(..., AppDatabase::class.java, "otodidak.db").addMigrations(...).build()`, DAO-DAO | single |
+| `databaseModule` | `Room.databaseBuilder(..., AppDatabase::class.java, "instrumen.db").addMigrations(...).build()`, DAO-DAO | single |
 | `storageModule` | `SettingsDataStore`, `SecureKeyMaterial`, `KeystoreCredentialStore`, `CredentialProvider` | single |
 | `networkModule` | `Json`, `OkHttpClient` (base + JSON + SSE), `AuthInterceptor`, `QuotaHeaderInterceptor`, `ErrorMapper`, `ApiClientFactory` | single/factory |
 | `repositoryModule` | `ServerProfileRepository`, `CredentialRepository`, `ModelsRepository`, `ChatRepository`, `CompletionsRepository`, `ResponsesRepository`, `EmbeddingsRepository`, `UsageRepository`, `QuotaRepository` | single |

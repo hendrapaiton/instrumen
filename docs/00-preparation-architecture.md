@@ -15,7 +15,7 @@ Tujuan dokumen ini: menyiapkan **aplikasi Android native Kotlin** yang:
 - Menjadi klien lengkap untuk semua fungsi HTTP server `orkestra` (bukan sekadar chat UI).
 - Mengikuti **MVVM + Clean Architecture** dengan **Koin** sebagai DI dan **Room** sebagai database lokal.
 - Aman secara default: API key tidak bocor ke log/backup/database, tidak ada cleartext di release, tidak ada retry berbahaya untuk request generasi.
-- Dikembangkan di **repository ini (`otodidak/`)**, terpisah dari repository server `orkestra` — tanpa mengubah server dan tanpa menambahkan kode Android ke repository `orkestra`.
+- Dikembangkan di **repository ini (`instrumen/`)**, terpisah dari repository server `orkestra` — tanpa mengubah server dan tanpa menambahkan kode Android ke repository `orkestra`.
 
 Dokumen ini adalah *design/preparation*. Rencana eksekusi pembuatan proyek Android di repository ini ada di `03-external-project-roadmap.md`.
 
@@ -136,7 +136,7 @@ Dokumen ini adalah *design/preparation*. Rencana eksekusi pembuatan proyek Andro
 ### 5.2 Struktur Modul Proyek Eksternal
 
 ```text
-otodidak/                      # repository proyek ini (di luar repo server orkestra)
+instrumen/                      # repository proyek ini (di luar repo server orkestra)
 ├── settings.gradle.kts
 ├── gradle/libs.versions.toml
 ├── app/
@@ -340,7 +340,7 @@ Server **menolak** bind non-loopback. Jadi skema koneksi yang didukung:
 
 | Isu | Rekomendasi default | Dampak bila diubah |
 |---|---|---|
-| Application ID & nama paket | **Terkunci (D1): `applicationId = id.otodidak.android`**; `namespace` AGP ditetapkan saat bootstrap Fase 1 (default: samakan dengan `applicationId`) | Signing, deep link, penyimpanan |
+| Application ID & nama paket | **Terkunci (D1): `applicationId = id.instrumen.android`**; `namespace` AGP ditetapkan saat bootstrap Fase 1 (default: samakan dengan `applicationId`) | Signing, deep link, penyimpanan |
 | UI toolkit | Jetpack Compose + Material 3 | XML Views mengubah struktur presentation |
 | Versi SDK/library | minSdk 26; **compile/target SDK 33 (D11)**; matriks versi ADR-0003, dipin di version catalog | Kompatibilitas perangkat & API |
 | OIDC/JWT client | Siapkan abstraksi; implementasi penuh hanya jika server dijalankan mode `jwt`/`both` | Menambah AppAuth, refresh token, Custom Tabs |

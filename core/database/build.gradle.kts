@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "id.otodidak.core.database"
+    namespace = "id.instrumen.core.database"
     compileSdk = 33
 
     defaultConfig {

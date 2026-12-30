@@ -1,6 +1,6 @@
 # 03 — Roadmap Proyek Android di Repository Ini & Kriteria Penerimaan
 
-> Status: **Rencana implementasi untuk repository Android ini (`otodidak/`)** (bukan rencana perubahan di repo server `orkestra`); Fase 0 disinkronkan 2026-12-29 dengan ADR-0003
+> Status: **Rencana implementasi untuk repository Android ini (`instrumen/`)** (bukan rencana perubahan di repo server `orkestra`); Fase 0 disinkronkan 2026-12-29 dengan ADR-0003
 > Tanggal: 2026-12-28
 > Acuan: `00-preparation-architecture.md`, `01-api-contract.md`, `02-room-and-state-design.md`, ADR-0002.
 
@@ -20,13 +20,13 @@ Dokumen ini adalah panduan eksekusi bagi tim yang akan membuat aplikasi Android 
 |---|---|
 | Tooling pengembangan (D10) | **Tanpa Android Studio** — CLI-only (VS Code + JDK 17 terinstal untuk build Gradle wrapper); verifikasi UI lewat emulator, tanpa Compose Preview. |
 | Android SDK (D11) + simulator Linux (D12) | `compileSdk`/`targetSdk` = **33**, `minSdk` 26 — platform API 33 yang sudah terinstal; tidak ada unduhan platform terbaru. Di Linux, APK & instrumented test dijalankan dengan **apksim/droidsim** (headless, tanpa VM/KVM: image Docker `ghcr.io/aglose/apksim:<versi terpin>` via `instrument.py`, tarball rilisnya, atau `android apksim` dari Android CLI) — **bukan AVD/emulator**. AVD Windows hanya fallback untuk kasus di luar batas simulator (perilaku versi lama, Play Services, multi-proses). |
-| Git & repository proyek | Repository ini (`otodidak/`, branch `main`) **adalah** repo proyek Android; tidak ada repo baru. Hosting remote + CI dipilih di Fase 0 (D9). `orkestra` hanya sumber dokumen kontrak. |
+| Git & repository proyek | Repository ini (`instrumen/`, branch `main`) **adalah** repo proyek Android; tidak ada repo baru. Hosting remote + CI dipilih di Fase 0 (D9). `orkestra` hanya sumber dokumen kontrak. |
 | Akses ke server Orkestra | Build server di WSL/host (lihat §8) atau instance lab; API key dibuat via `orkestra-admin key issue`. |
 | Alat opsional | `adb` (reverse port), `curl`, `python3` untuk smoke test server; tidak wajib untuk CI unit. |
 
 **Konvensi proyek Android:**
 
-- Package/`applicationId` **terkunci `id.otodidak.android`** (D1, 2026-12-29); `namespace` AGP ditetapkan saat bootstrap (default: samakan dengan `applicationId`). `applicationId` tidak boleh diubah setelah rilis tanpa migrasi.
+- Package/`applicationId` **terkunci `id.instrumen.android`** (D1, 2026-12-29); `namespace` AGP ditetapkan saat bootstrap (default: samakan dengan `applicationId`). `applicationId` tidak boleh diubah setelah rilis tanpa migrasi.
 - `minSdk 26`; `compileSdk`/`targetSdk` **33** (terkunci D11); matriks versi persis di ADR-0003 (hanya pasangan resmi compileSdk 33 + JDK 17), semua versi dipin di `gradle/libs.versions.toml` (version catalog), tanpa wildcard/`+`.
 - Bahasa kode & identifier: Inggris; teks UI: Indonesia (resource `strings.xml`, siap dilokalkan).
 - Kode Kotlin mengikuti konvensi Android modern (coroutines/Flow, immutable state, tanpa `GlobalScope`, tanpa akses jaringan di main thread).
@@ -35,7 +35,7 @@ Dokumen ini adalah panduan eksekusi bagi tim yang akan membuat aplikasi Android 
 
 ## 2. Checklist Bootstrap Repository Android
 
-- [x] Repository Git proyek sudah ada di folder ini (`otodidak/`, branch `main`). Tetapkan hosting remote (GitHub/GitLab) + branch protection untuk `main` (D9) dan buat README berisi cara koneksi ke server loopback (`10.0.2.2`/`adb reverse`) dan cara mendapat API key.
+- [x] Repository Git proyek sudah ada di folder ini (`instrumen/`, branch `main`). Tetapkan hosting remote (GitHub/GitLab) + branch protection untuk `main` (D9) dan buat README berisi cara koneksi ke server loopback (`10.0.2.2`/`adb reverse`) dan cara mendapat API key.
 - [ ] Inisialisasi proyek Gradle Kotlin DSL: `settings.gradle.kts`, `build.gradle.kts` root, `gradle/libs.versions.toml`, Gradle wrapper dipin, `.gitignore` (`local.properties`, `*.keystore`, `*.jks`, `keystore.properties`, `google-services.json` bila ada).
 - [ ] Modul sesuai `00-preparation-architecture.md` §5.2:
   - `app` (composition root, navigasi, Koin start, `GenerationCoordinator`, tema).
@@ -280,7 +280,7 @@ cd /root/rustopia/orkestra
 # Pepper, DB, dan artefak sementara per sesi uji
 # PENTING: APP_AUTH_PEPPER dan APP_DB_URL harus sama untuk orkestra-admin dan server.
 export APP_AUTH_PEPPER="android-lab-$(head -c 24 /dev/urandom | base64)"
-export APP_DB_URL="sqlite:///tmp/otodidak-test.sqlite"
+export APP_DB_URL="sqlite:///tmp/instrumen-test.sqlite"
 export APP_MODEL__PATH="tests/fixtures/tiny-random.safetensors"
 export APP_MODEL__SHA256="$(sha256sum tests/fixtures/tiny-random.safetensors | cut -d' ' -f1)"
 export APP_MODEL__FORMAT=Safetensors
@@ -298,7 +298,7 @@ cargo run -p server -- --profile chat --bind 127.0.0.1:3000
 
 # Terminal terpisah: profil embed (port 3001), env sama + model embed + MAX_MODEL_LEN=64
 export APP_AUTH_PEPPER="<pepper yang sama dengan terminal chat>"
-export APP_DB_URL="sqlite:///tmp/otodidak-test.sqlite"
+export APP_DB_URL="sqlite:///tmp/instrumen-test.sqlite"
 export APP_MODEL__PATH="tests/fixtures/embed/tiny-bert.safetensors"
 export APP_MODEL__SHA256="$(sha256sum tests/fixtures/embed/tiny-bert.safetensors | cut -d' ' -f1)"
 export APP_MODEL__FORMAT=Safetensors

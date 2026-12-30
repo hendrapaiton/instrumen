@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "id.otodidak.features"
+    namespace = "id.instrumen.features"
     compileSdk = 33
 
     defaultConfig {

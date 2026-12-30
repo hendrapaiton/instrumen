@@ -1,24 +1,24 @@
-# ADR-0003 — Keputusan Bootstrap Fase 0 (Repository `otodidak`)
+# ADR-0003 — Keputusan Bootstrap Fase 0 (Repository `instrumen`)
 
 > Status: **Diterima** · Tanggal: 2026-12-29
 > Konteks: Fase 0 roadmap (`ROADMAP.md` §4 Fase 0, audit QA §2.6). ADR ini **asli repo
-> `otodidak`** (folder `docs/adr/`), bukan salinan server — salinan server berada di
+> `instrumen`** (folder `docs/adr/`), bukan salinan server — salinan server berada di
 > `docs/architecture/` (lihat `docs/architecture/SNAPSHOT.md`).
 
 ## 1. Lokasi proyek & repository (Q1, D9)
 
-Proyek Android dibangun **di root repository ini** (`otodidak/`, branch `main`). Tidak ada
+Proyek Android dibangun **di root repository ini** (`instrumen/`, branch `main`). Tidak ada
 tugas membuat repository baru; yang terpisah adalah server `orkestra` di repo lain, dan
 server tidak diubah oleh proyek ini. Keputusan lama di `docs/00`, `docs/03`, ADR-0002
 salinan yang berbunyi "repository Android terpisah/baru di luar `orkestra`" telah
 diselaraskan ke framing ini pada Fase 0 (kode Android tetap tidak pernah masuk repo server).
 
 Hosting remote + CI (D9): repo saat ini masih lokal tanpa remote. Target hosting adalah
-**GitHub (privat dengan nama `otodidak`)**; remote dan branch protection `main` dibuat
+**GitHub (privat dengan nama `instrumen`)**; remote dan branch protection `main` dibuat
 bersamaan bootstrap Fase 1, sebelum PR pertama. Gerbang mutu Fase 1 dijalankan sebagai
 script lokal (`gradlew`) yang sama persis dengan langkah CI, sehingga tidak ada gerbang
 yang hanya hidup di CI. Bila hosting final berbeda (GitLab), ADR ini direvisi — keputusan
-yang tidak berubah: nama repo `otodidak`, branch utama `main`, tanpa wildcard versi.
+yang tidak berubah: nama repo `instrumen`, branch utama `main`, tanpa wildcard versi.
 
 ## 2. Tooling & SDK (terkunci D10/D11, dipropagasikan ke dokumen hulu)
 
@@ -34,11 +34,19 @@ yang tidak berubah: nama repo `otodidak`, branch utama `main`, tanpa wildcard ve
 
 ## 3. Identitas aplikasi (D1)
 
-- `applicationId` **terkunci `id.otodidak.android`** (satu-satunya nilai yang diusulkan
+- `applicationId` **terkunci `id.instrumen.android`** (satu-satunya nilai yang diusulkan
   dokumen hulu; tidak diubah setelah rilis pertama tanpa migrasi).
-- `namespace` AGP **ditetapkan `id.otodidak.android`** (disamakan dengan `applicationId`,
+- `namespace` AGP **ditetapkan `id.instrumen.android`** (disamakan dengan `applicationId`,
   konvensi AGP modern). Keduanya wajib ditulis eksplisit di `build.gradle.kts` modul `app`
   saat bootstrap; paket Kotlin mengikuti struktur Clean modul masing-masing.
+
+> **Revisi 2026-12-30 — rename proyek:** nama proyek dan seluruh referensi di
+> repo utama diganti dari nama sebelumnya menjadi **Instrumen**
+> (`applicationId`/`namespace` `id.instrumen.android`, paket `id.instrumen.*`,
+> nama tampil "Instrumen", repo target GitHub `instrumen`). Rename dilakukan
+> **sebelum** remote/rilis pertama dibuat, sehingga tidak ada migrasi pengguna
+> atau data. Snapshot historis server (`docs/architecture/`, `docs/harness/`)
+> tidak diubah.
 
 ## 4. Matriks versi (D2) — hanya pasangan resmi compileSdk 33 + JDK 17
 

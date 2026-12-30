@@ -1,4 +1,4 @@
-# Otodidak — Klien Android Native (Kotlin) untuk Orkestra
+# Instrumen — Klien Android Native (Kotlin) untuk Orkestra
 
 Aplikasi Android native (Kotlin + Jetpack Compose + Material 3) sebagai klien penuh
 server AI LLM **Orkestra** (Rust + Candle, kompatibel OpenAI): chat JSON/SSE,

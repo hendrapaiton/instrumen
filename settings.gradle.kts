@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "otodidak"
+rootProject.name = "instrumen"
 
 include(":app")
 include(":core:common")

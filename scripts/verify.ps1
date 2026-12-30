@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Gerbang mutu lokal Windows (cermin scripts/verify.sh) untuk repo Otodidak.
+  Gerbang mutu lokal Windows (cermin scripts/verify.sh) untuk repo Instrumen.
 
 .DESCRIPTION
   Di Windows TIDAK memakai apksim (D12 hanya berlaku di Linux/WSL).

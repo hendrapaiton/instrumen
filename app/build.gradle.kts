@@ -16,11 +16,11 @@ val releaseKeystore: Properties? =
     }
 
 android {
-    namespace = "id.otodidak.android"
+    namespace = "id.instrumen.android"
     compileSdk = 33
 
     defaultConfig {
-        applicationId = "id.otodidak.android"
+        applicationId = "id.instrumen.android"
         minSdk = 26
         targetSdk = 33
         versionCode = 1

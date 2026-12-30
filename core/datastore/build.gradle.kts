@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "id.otodidak.core.datastore"
+    namespace = "id.instrumen.core.datastore"
     compileSdk = 33
 
     defaultConfig {
