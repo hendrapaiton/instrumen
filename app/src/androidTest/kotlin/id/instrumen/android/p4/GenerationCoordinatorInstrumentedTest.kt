@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import id.instrumen.android.data.CredentialRepository
 import id.instrumen.android.data.GenerationCoordinator
+import id.instrumen.android.data.GenerationDeps
 import id.instrumen.android.data.NewCredential
 import id.instrumen.android.data.QuotaRecorder
 import id.instrumen.core.common.Clock
@@ -90,14 +91,16 @@ class GenerationCoordinatorInstrumentedTest {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         )
         coordinator = GenerationCoordinator(
-            database = db,
-            finalizer = MessageFinalizer(db, db.messageDao()),
-            appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-            credentialProvider = provider,
-            credentialRepository = credentialRepository,
-            factory = factory,
-            quotaRecorder = recorder,
-            clock = clock
+            GenerationDeps(
+                database = db,
+                finalizer = MessageFinalizer(db, db.messageDao()),
+                appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+                credentialProvider = provider,
+                credentialRepository = credentialRepository,
+                factory = factory,
+                quotaRecorder = recorder,
+                clock = clock
+            )
         )
     }
 

@@ -215,6 +215,20 @@ private fun Composer(
 }
 
 @Composable
+private fun SamplingField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
 private fun SamplingPanel(
     state: ChatUiState,
     actions: ChatActions
@@ -240,36 +254,11 @@ private fun SamplingPanel(
         Slider(value = temperature, onValueChange = { temperature = it }, valueRange = 0f..2f)
         Text(text = "Top P: $topP")
         Slider(value = topP, onValueChange = { topP = it }, valueRange = 0.01f..1f)
-        OutlinedTextField(
-            value = maxTokensText,
-            onValueChange = { maxTokensText = it },
-            label = { Text("Max tokens") },
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = topKText,
-            onValueChange = { topKText = it },
-            label = { Text("Top K (opsional)") },
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = seedText,
-            onValueChange = { seedText = it },
-            label = { Text("Seed (opsional)") },
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = penaltyText,
-            onValueChange = { penaltyText = it },
-            label = { Text("Repetition penalty") },
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = stopText,
-            onValueChange = { stopText = it },
-            label = { Text("Stop (pisahkan koma)") },
-            modifier = Modifier.fillMaxWidth()
-        )
+        SamplingField("Max tokens", maxTokensText) { maxTokensText = it }
+        SamplingField("Top K (opsional)", topKText) { topKText = it }
+        SamplingField("Seed (opsional)", seedText) { seedText = it }
+        SamplingField("Repetition penalty", penaltyText) { penaltyText = it }
+        SamplingField("Stop (pisahkan koma)", stopText) { stopText = it }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Stream")
             Switch(checked = streamOn, onCheckedChange = { streamOn = it })

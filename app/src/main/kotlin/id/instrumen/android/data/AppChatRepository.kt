@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import java.util.UUID
 
+private const val MAX_TITLE_LENGTH = 60
+
 /** Repository percakapan/pesan berbasis Room (`02` §4). */
 class AppChatRepository(
     private val conversationDao: ConversationDao,
@@ -58,7 +60,7 @@ class AppChatRepository(
             id = UUID.randomUUID().toString(),
             profileId = profileId,
             modelId = modelId,
-            title = title.trim().take(60).ifBlank { "Percakapan baru" },
+            title = title.trim().take(MAX_TITLE_LENGTH).ifBlank { "Percakapan baru" },
             createdAt = now,
             updatedAt = now
         )
@@ -92,23 +94,28 @@ class AppChatRepository(
         includeUsage: Boolean
     ): AppResult<Unit> {
         val validation = ChatRequestValidator.validateSampling(sampling)
-        if (validation is AppResult.Failure) return validation
-        val existing = conversationDao.getById(id) ?: return notFound()
-        conversationDao.upsert(
-            existing.copy(
-                temperature = sampling.temperature,
-                topP = sampling.topP,
-                topK = sampling.topK,
-                maxTokens = sampling.maxTokens,
-                repetitionPenalty = sampling.repetitionPenalty,
-                seed = sampling.seed,
-                stopJson = OrkestraJson.encodeToString(sampling.stop),
-                stream = stream,
-                includeUsage = includeUsage,
-                updatedAt = clock.nowMillis()
-            )
-        )
-        return AppResult.Success(Unit)
+        val existing = conversationDao.getById(id)
+        return when {
+            validation is AppResult.Failure -> validation
+            existing == null -> notFound()
+            else -> {
+                conversationDao.upsert(
+                    existing.copy(
+                        temperature = sampling.temperature,
+                        topP = sampling.topP,
+                        topK = sampling.topK,
+                        maxTokens = sampling.maxTokens,
+                        repetitionPenalty = sampling.repetitionPenalty,
+                        seed = sampling.seed,
+                        stopJson = OrkestraJson.encodeToString(sampling.stop),
+                        stream = stream,
+                        includeUsage = includeUsage,
+                        updatedAt = clock.nowMillis()
+                    )
+                )
+                AppResult.Success(Unit)
+            }
+        }
     }
 
     private fun ConversationEntity.toItem(): ConversationItem = ConversationItem(

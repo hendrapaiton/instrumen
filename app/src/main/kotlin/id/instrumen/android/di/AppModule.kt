@@ -3,6 +3,7 @@ package id.instrumen.android.di
 import id.instrumen.android.data.ApiConnectionTester
 import id.instrumen.android.data.AppChatRepository
 import id.instrumen.android.data.GenerationCoordinator
+import id.instrumen.android.data.GenerationDeps
 import id.instrumen.android.data.QuotaRecorder
 import id.instrumen.android.data.AppCredentialSaver
 import id.instrumen.android.data.AppModelsStore
@@ -75,10 +76,13 @@ val repositoryModule = module {
     single<ChatRepository> {
         AppChatRepository(get(), get(), get())
     }
-    single<GenerationController> {
-        GenerationCoordinator(
+    single {
+        GenerationDeps(
             get(), get(), get(), get(), get(), get(), get(), get()
         )
+    }
+    single<GenerationController> {
+        GenerationCoordinator(get())
     }
     single<ProfileStore> { AppProfileStore(get(), get(), get(), get()) }
     single<ConnectionTester> { ApiConnectionTester(get()) }

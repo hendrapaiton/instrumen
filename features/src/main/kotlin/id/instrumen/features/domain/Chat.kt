@@ -114,31 +114,40 @@ object ChatRequestValidator {
     const val MAX_BODY_BYTES = 256 * 1024
     const val MAX_STOP_COUNT = 16
     const val MAX_STOP_BYTES = 256
+    const val CHARS_PER_TOKEN = 4
+    const val TOKEN_ROUNDING = 3
+    const val MESSAGE_OVERHEAD_TOKENS = 4
 
     fun validateSampling(sampling: SamplingParams): AppResult<Unit> {
-        val failure = when {
-            !sampling.temperature.isFinite() || sampling.temperature < 0f ->
-                invalid("temperature", "Temperature harus bilangan >= 0")
-            !sampling.topP.isFinite() || sampling.topP <= 0f || sampling.topP > 1f ->
-                invalid("top_p", "Top P harus di (0, 1]")
-            sampling.topK != null && sampling.topK < 1 ->
-                invalid("top_k", "Top K harus >= 1")
-            sampling.maxTokens < 1 ->
-                invalid("max_tokens", "Max tokens harus >= 1")
-            !sampling.repetitionPenalty.isFinite() || sampling.repetitionPenalty <= 0f ->
-                invalid("repetition_penalty", "Repetition penalty harus > 0")
-            sampling.stop.size > MAX_STOP_COUNT ->
-                invalid("stop", "Stop sequence maksimal 16")
-            sampling.stop.any { it.isEmpty() || it.toByteArray(Charsets.UTF_8).size > MAX_STOP_BYTES } ->
-                invalid("stop", "Stop sequence tidak boleh kosong dan maksimal 256 byte")
-            else -> null
-        }
+        val failure = validateNumericRanges(sampling) ?: validateStops(sampling.stop)
         return failure ?: AppResult.Success(Unit)
+    }
+
+    private fun validateNumericRanges(sampling: SamplingParams): AppResult.Failure? = when {
+        !sampling.temperature.isFinite() || sampling.temperature < 0f ->
+            invalid("temperature", "Temperature harus bilangan >= 0")
+        !sampling.topP.isFinite() || sampling.topP <= 0f || sampling.topP > 1f ->
+            invalid("top_p", "Top P harus di (0, 1]")
+        sampling.topK != null && sampling.topK < 1 ->
+            invalid("top_k", "Top K harus >= 1")
+        sampling.maxTokens < 1 ->
+            invalid("max_tokens", "Max tokens harus >= 1")
+        !sampling.repetitionPenalty.isFinite() || sampling.repetitionPenalty <= 0f ->
+            invalid("repetition_penalty", "Repetition penalty harus > 0")
+        else -> null
+    }
+
+    private fun validateStops(stop: List<String>): AppResult.Failure? = when {
+        stop.size > MAX_STOP_COUNT ->
+            invalid("stop", "Stop sequence maksimal 16")
+        stop.any { it.isEmpty() || it.toByteArray(Charsets.UTF_8).size > MAX_STOP_BYTES } ->
+            invalid("stop", "Stop sequence tidak boleh kosong dan maksimal 256 byte")
+        else -> null
     }
 
     /** Estimasi token konservatif: ±4 karakter/token + overhead per pesan. */
     fun estimatePromptTokens(texts: List<String>): Int =
-        texts.sumOf { text -> (text.length + 3) / 4 + 4 }
+        texts.sumOf { text -> (text.length + TOKEN_ROUNDING) / CHARS_PER_TOKEN + MESSAGE_OVERHEAD_TOKENS }
 
     fun validatePromptLength(
         texts: List<String>,

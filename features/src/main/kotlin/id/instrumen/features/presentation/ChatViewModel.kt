@@ -205,12 +205,18 @@ class ChatViewModel(
 
     private fun sendMessage(text: String) {
         val state = mutableState.value
-        val conversationId = state.selectedConversationId ?: return
-        val profileId = state.activeProfileId ?: return
-        if (text.isBlank()) {
-            mutableState.update { it.copy(errorMessage = "Pesan tidak boleh kosong") }
+        val ready = if (text.isNotBlank() && state.selectedConversationId != null && state.activeProfileId != null) {
+            state.selectedConversationId to state.activeProfileId
+        } else {
+            null
+        }
+        if (ready == null) {
+            if (text.isBlank()) {
+                mutableState.update { it.copy(errorMessage = "Pesan tidak boleh kosong") }
+            }
             return
         }
+        val (conversationId, profileId) = ready
         viewModelScope.launch {
             when (val result = controller.send(conversationId, profileId, text)) {
                 is AppResult.Success -> mutableState.update { it.copy(input = "", errorMessage = null) }
@@ -266,10 +272,14 @@ class ChatViewModel(
         countdownJob = viewModelScope.launch {
             var remaining = seconds
             while (remaining > 0) {
-                delay(1000L)
+                delay(COUNTDOWN_STEP_MS)
                 remaining--
                 mutableState.update { it.copy(rateLimitSecondsLeft = remaining.takeIf { value -> value > 0 }) }
             }
         }
+    }
+
+    private companion object {
+        const val COUNTDOWN_STEP_MS = 1000L
     }
 }
