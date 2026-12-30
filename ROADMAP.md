@@ -1,7 +1,7 @@
 # ROADMAP — Aplikasi Android Native Klien Orkestra
 
-> Status: **Fase 0 selesai 2026-12-29. Fase 1 (P0) selesai 2026-12-30 — remote GitHub publik `hendrapaiton/instrumen` + CI hijau (D9); langkah berikutnya Fase 2 (P1)**
-> Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-29 (lihat §2.5–§2.6) · Fase 0 selesai 2026-12-29 (ADR-0003, termasuk D12 simulator Linux) · Keputusan terkunci: D1, D2, D3, D5, D6, D9, D10 (CLI-only), D11 (SDK 33), D12 (apksim/droidsim di Linux; di Windows AVD API 33 via `verify.ps1`); tersisa D4 (P1) dan D7 (P4)
+> Status: **Fase 0 selesai 2026-12-29. Fase 1 (P0) selesai 2026-12-30. Fase 2 (P1) selesai 2026-12-30 (PR #1 ter-merge `b214f80`; D4 diputuskan parser manual, ADR-0004) — langkah berikutnya Fase 3 (P2)**
+> Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-29 (lihat §2.5–§2.6) · Fase 0 selesai 2026-12-29 (ADR-0003, termasuk D12 simulator Linux) · Keputusan terkunci: D1, D2, D3, D4 (parser SSE manual, ADR-0004), D5, D6, D9, D10 (CLI-only), D11 (SDK 33), D12 (apksim/droidsim di Linux; di Windows AVD API 33 via `verify.ps1`); tersisa D7 (P4)
 > Sinkronisasi server: HEAD repo server `f98b751956a935d0720b3ff3f4184c4d0580f51b` (2026-12-29) — kontrak `docs/01` terverifikasi cocok dengan kode (perubahan sejak `ae3b2648…` murni rename `proctor` → `orkestra`, tanpa perubahan logika); dokumen konteks server yang dibutuhkan sudah disalin ke `docs/architecture/` dan `docs/harness/` di workspace ini sebagai snapshot historis (lihat §2.5–§2.6)
 > Sumber analisa: `docs/00-preparation-architecture.md`, `docs/01-api-contract.md`, `docs/02-room-and-state-design.md`, `docs/03-external-project-roadmap.md`, `docs/04-tech-stack.md`, `docs/README.md`
 > Prinsip: dokumen ini adalah *rencana kerja bertahap* dan acuan urutan fase. Proyek Gradle/Kotlin Fase 1 sudah ter-bootstrap di repo ini (lihat §4 Fase 1); kode fitur dimulai mengikuti gerbang tiap fase.
@@ -115,7 +115,7 @@ pengujian tiap fase:
 | D1 | Application ID & nama paket | **TERKUNCI 2026-12-29, DIREVISI 2026-12-30 (rename proyek)** — `applicationId = id.instrumen.android` (sebelumnya nama lama; rename penuh dilakukan sebelum remote/rilis pertama sehingga tanpa migrasi — lihat ADR-0003 §3). Tersisa `namespace` AGP: belum disebut dokumen mana pun, ditetapkan saat bootstrap Fase 1 (default: samakan dengan `applicationId`) | Terkunci (namespace: Fase 1) | `00` §10, `03` §1 |
 | D2 | Matriks versi (AGP/Kotlin/Gradle/JDK/library; SDK terkunci di D11) | **TERKUNCI (ADR-0003, direvisi Fase 1)**: Gradle 8.2.1, AGP 8.2.2, Kotlin 1.9.20, Compose Compiler 1.5.4, KSP 1.9.20-1.0.14, Room 2.5.2, JDK 17 — generasi yang terkompilasi terhadap SDK 33 (versi semula terbukti mensyaratkan SDK 34 lewat `checkDebugAarMetadata`). Rekomendasi lama "versi stabil terbaru" **ditarik** | Terkunci (Fase 0, revisi Fase 1) | `04` §1, ADR-0003 |
 | D3 | Renderer Markdown Compose | **TERKUNCI (ADR-0003)**: v1 tanpa library Markdown/JS/WebView — teks polos + code block monospace; library hanya setelah evaluasi terpisah di P4 | Terkunci (Fase 0) | `04` §2, ADR-0003 |
-| D4 | SSE: `okhttp-sse` vs parser manual | Terbuka. Default: uji keduanya di P1 terhadap kontrak `01` §7; catat ADR | P1 | `04` §5 |
+| D4 | SSE: `okhttp-sse` vs parser manual | **TERKUNCI 2026-12-30 (ADR-0004): parser manual** berbasis byte buffer di `core:network`; `okhttp-sse` tidak dipakai | P1 | `04` §5, ADR-0004 |
 | D5 | Tink AEAD vs Keystore langsung | **TERKUNCI (ADR-0003)**: langsung Android Keystore (v1); Tink tidak dipakai | Terkunci (Fase 0) | `04` §4, ADR-0003 |
 | D6 | Modul `feature:*` terpisah vs satu modul `:features` awal | **TERKUNCI (ADR-0003)**: target `app`+`core:*`+`feature:*`; boleh `:features` tunggal di P3–P4 dengan batas layer wajib, wajib dipecah sebelum P7 | Terkunci (Fase 0) | `00` §5.2, `03` §2, ADR-0003 |
 | D7 | Paging daftar percakapan vs `Flow` list | Terbuka. Default: `Flow` untuk skala kecil; Paging 3 bila riwayat panjang | P4 | `04` §2, §9 |
@@ -451,30 +451,44 @@ tanpa UI. Fase penentu keberhasilan; temuan kritis §2.2 no. 1, 2, 6, 7 diatas d
 
 **Tugas:**
 
-- [ ] DTO `@Serializable` per `01` §10 (hanya subset yang diterima server; `deny_unknown_fields`
-      di sisi server berarti field OpenAI ekstra akan ditolak 400).
-- [ ] Retrofit API: models, chat, completions, embeddings, responses, health
-      (+ placeholder metrics & OAuth metadata).
-- [ ] `OkHttpClient` dasar + turunan timeout JSON (10 s/130 s/130 s) dan SSE
-      (10 s connect / 30 s read / `callTimeout` 0 + watchdog) per `00` §5.6.
-- [ ] `AuthInterceptor` (header-only Bearer; tanpa credential → gagal lokal),
+- [x] DTO `@Serializable` per `01` §10 (hanya subset yang diterima server; `deny_unknown_fields`
+      di sisi server berarti field OpenAI ekstra akan ditolak 400). *`ChatMessageDto` sengaja
+      tanpa `tool_calls`; serializer kustom untuk `string|array`, `tool_choice`,
+      `response_format`, input Responses, dan `FinishReason` fallback `UNKNOWN`.*
+- [x] Retrofit API: models, chat, completions, embeddings, responses, health
+      (+ placeholder metrics & OAuth metadata). *Converter kotlinx dibuat internal
+      (`KotlinxSerializationConverterFactory`) karena artifact resmi belum ada di
+      Retrofit 2.9.0 — matriks D2 tidak diubah.*
+- [x] `OkHttpClient` dasar + turunan timeout JSON (10 s/130 s/130 s) dan SSE
+      (10 s connect / 30 s read / `callTimeout` 0) per `00` §5.6. *Watchdog
+      inaktivitas/total aplikasi menyusul di coordinator Fase P4 (ADR-0004).*
+- [x] `AuthInterceptor` (header-only Bearer; tanpa credential → gagal lokal),
       `QuotaHeaderInterceptor`, `ErrorMapper` (termasuk fallback non-envelope 408/413),
       `ApiClientFactory` (cache per profil+baseUrl+kredensial; invalidasi saat berganti).
-- [ ] Parser SSE memenuhi `01` §7: buffer byte mentah → decode setelah baris lengkap,
+- [x] Parser SSE memenuhi `01` §7: buffer byte mentah → decode setelah baris lengkap,
       CRLF, keep-alive comment, multi-`data:`, `event: error`, `[DONE]`, EOF tanpa `[DONE]`.
-      Putuskan D4 (`okhttp-sse` vs manual) berdasarkan hasil uji.
-- [ ] Validator JSON Schema strict subset internal (`04` §5) + validasi base URL.
-- [ ] Fixture kontrak di `core/network/src/test/resources/contract/` per katalog `03` §5
+      **D4 diputuskan: parser manual** (bukan `okhttp-sse`) berdasarkan hasil uji — ADR-0004.
+- [x] Validator JSON Schema strict subset internal (`04` §5) + validasi base URL.
+- [x] Fixture kontrak di `core/network/src/test/resources/contract/` per katalog `03` §5
       (models, errors termasuk 413/408, chat SSE termasuk multibyte-split, completions,
       responses, embeddings float/base64, auth, oauth) — **tanpa key nyata** di fixture.
 
 **Gerbang selesai:**
 
-- [ ] Setiap endpoint: test sukses + minimal satu test error relevan (400/401/403/404/413/429/500/503).
-- [ ] SSE lulus uji split UTF-8 di **setiap** batas byte tanpa `U+FFFD`, CRLF, keep-alive,
+- [x] Setiap endpoint: test sukses + minimal satu test error relevan (400/401/403/404/413/429/500/503).
+      *30 test `ContractTest` MockWebServer + unit `ErrorMapperTest`.*
+- [x] SSE lulus uji split UTF-8 di **setiap** batas byte tanpa `U+FFFD`, CRLF, keep-alive,
       `event: error` (awal & tengah stream), usage chunk, delta `tool_calls`, EOF tanpa `[DONE]`.
-- [ ] Test keamanan logging: secret/prompt/body tidak muncul di log; header auth benar;
+      *`SseParserTest` (split per-byte & per-posisi) + fixture SSE di `ContractTest`,
+      termasuk throttle 1 byte/periode di MockWebServer.*
+- [x] Test keamanan logging: secret/prompt/body tidak muncul di log; header auth benar;
       key tidak pernah di query; request tanpa credential tidak pernah menembak server.
+      *Logging HEADERS teredaksi tanpa BODY; assertion `requestCount` tidak bertambah.*
+
+*Bukti Fase 2 (2026-12-30, branch `feat/fase2-p1-kontrak-jaringan`, PR #1):
+`:core:network:testDebugUnitTest` hijau; gerbang penuh lokal
+`verify.ps1 -SkipInstrumented` → `VERIFY OK` (assemble debug+release, semua unit test,
+lint, detekt, ktlint). Checkpoint awal: tag `checkpoint-sebelum-fase2-p1` pada `0e3f43f`.*
 
 ### Fase 3 — P2: Room, DataStore & Keystore
 
@@ -696,12 +710,12 @@ tanpa URL embed.
    dokumen Q5–Q8, putuskan nasib salinan snapshot (Q9), kunci matriks versi kompatibel
    compileSdk 33 + JDK 17 (D2) dan `namespace` AGP. Bukti server uji (G9) dan applicationId
    (D1) sudah selesai pada audit QA 2026-12-29 — tidak perlu diulang.
-3. Baru setelah Fase 0 hijau, mulai Fase 1 (bootstrap). **Status 2026-12-30: Fase 0 dan
-   Fase 1 selesai — gerbang lokal (`scripts/verify.ps1`) dan CI GitHub hijau, instrumented
-   lulus di AVD API 33 (Windows) maupun apksim Linux (D12); remote
-   `hendrapaiton/instrumen` + branch protection `main` aktif (D9).**
-4. Setelah CI hijau, lanjut **Fase 2 (P1)** — kontrak jaringan & fixture MockWebServer;
-   putuskan D4 (SSE) di sana.
+3. Baru setelah Fase 0 hijau, mulai Fase 1 (bootstrap). **Status 2026-12-30: Fase 0,
+   Fase 1, dan Fase 2 selesai — gerbang lokal (`scripts/verify.ps1`) dan CI GitHub hijau;
+   Fase 2 ter-merge via PR #1 (`b214f80`) dan checkpoint awalnya adalah tag
+   `checkpoint-sebelum-fase2-p1`.**
+4. Lanjut **Fase 3 (P2)** — Room, DataStore & Keystore. D4 (SSE) sudah diputuskan di
+   Fase 2: parser manual (ADR-0004); D7 (paging) tetap untuk P4.
 
 *Dokumen ini adalah rencana kerja bertahap sekaligus catatan bukti tiap fase; setiap
 gerbang yang hijau dicatat di seksi fasenya dengan commit buktinya.*
