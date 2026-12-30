@@ -17,16 +17,18 @@ import java.util.concurrent.TimeUnit
 class ApiClientSet(
     val baseUrl: String,
     val credentialId: String?,
-    val models: ModelsApi,
-    val chat: ChatApi,
-    val completions: CompletionsApi,
-    val embeddings: EmbeddingsApi,
-    val responses: ResponsesApi,
-    val health: HealthApi,
+    retrofit: Retrofit,
     val streams: OrkestraStreamClient,
     val jsonClient: OkHttpClient,
     val sseClient: OkHttpClient
-)
+) {
+    val models: ModelsApi = retrofit.create(ModelsApi::class.java)
+    val chat: ChatApi = retrofit.create(ChatApi::class.java)
+    val completions: CompletionsApi = retrofit.create(CompletionsApi::class.java)
+    val embeddings: EmbeddingsApi = retrofit.create(EmbeddingsApi::class.java)
+    val responses: ResponsesApi = retrofit.create(ResponsesApi::class.java)
+    val health: HealthApi = retrofit.create(HealthApi::class.java)
+}
 
 /**
  * Factory + cache klien per profil (`01` §1, `03` Fase P1).
@@ -49,63 +51,71 @@ class ApiClientFactory(
         authMode: String,
         tokenProvider: AuthTokenProvider,
         requireHttps: Boolean = false
-    ): AppResult<ApiClientSet> {
-        val normalized = when (val result = BaseUrlValidator.validate(baseUrl, requireHttps)) {
-            is AppResult.Success -> result.value
-            is AppResult.Failure -> return result
-        }
-        val key = "$normalized|$credentialId|$authMode"
-        val cached = cache[key]
-        if (cached != null) return AppResult.Success(cached)
+    ): AppResult<ApiClientSet> = when (val result = BaseUrlValidator.validate(baseUrl, requireHttps)) {
+        is AppResult.Failure -> result
+        is AppResult.Success -> AppResult.Success(
+            cachedOrCreate(result.value, credentialId, authMode, tokenProvider)
+        )
+    }
 
-        val logger = debugLogger
-        val base = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .addInterceptor(AuthInterceptor(tokenProvider))
-            .addInterceptor(QuotaHeaderInterceptor(onQuotaSnapshot))
-            .apply {
-                if (logger != null) {
-                    addInterceptor(
-                        HttpLoggingInterceptor { logger(it) }.apply {
-                            level = HttpLoggingInterceptor.Level.HEADERS
-                            redactHeader("Authorization")
-                            redactHeader("X-API-Key")
-                        }
-                    )
-                }
-            }
-            .build()
+    private fun cachedOrCreate(
+        normalizedBaseUrl: String,
+        credentialId: String?,
+        authMode: String,
+        tokenProvider: AuthTokenProvider
+    ): ApiClientSet {
+        val key = cacheKey(normalizedBaseUrl, credentialId, authMode)
+        return cache[key] ?: createClientSet(normalizedBaseUrl, credentialId, tokenProvider)
+            .also { cache[key] = it }
+    }
+
+    private fun createClientSet(
+        normalizedBaseUrl: String,
+        credentialId: String?,
+        tokenProvider: AuthTokenProvider
+    ): ApiClientSet {
+        val base = createBaseClient(tokenProvider)
         val jsonClient = base.newBuilder()
-            .readTimeout(130, TimeUnit.SECONDS)
-            .callTimeout(130, TimeUnit.SECONDS)
+            .readTimeout(JSON_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(JSON_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()
         val sseClient = base.newBuilder()
-            .readTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(0, TimeUnit.SECONDS)
+            .readTimeout(SSE_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(NO_CALL_TIMEOUT, TimeUnit.SECONDS)
             .build()
-
         val retrofit = Retrofit.Builder()
-            .baseUrl(normalized)
+            .baseUrl(normalizedBaseUrl)
             .client(jsonClient)
             .addConverterFactory(KotlinxSerializationConverterFactory())
             .build()
-
-        val created = ApiClientSet(
-            baseUrl = normalized,
+        return ApiClientSet(
+            baseUrl = normalizedBaseUrl,
             credentialId = credentialId,
-            models = retrofit.create(ModelsApi::class.java),
-            chat = retrofit.create(ChatApi::class.java),
-            completions = retrofit.create(CompletionsApi::class.java),
-            embeddings = retrofit.create(EmbeddingsApi::class.java),
-            responses = retrofit.create(ResponsesApi::class.java),
-            health = retrofit.create(HealthApi::class.java),
+            retrofit = retrofit,
             streams = OrkestraStreamClient(sseClient),
             jsonClient = jsonClient,
             sseClient = sseClient
         )
-        cache[key] = created
-        return AppResult.Success(created)
     }
+
+    private fun createBaseClient(tokenProvider: AuthTokenProvider): OkHttpClient {
+        val logger = debugLogger
+        return OkHttpClient.Builder()
+            .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .addInterceptor(AuthInterceptor(tokenProvider))
+            .addInterceptor(QuotaHeaderInterceptor(onQuotaSnapshot))
+            .apply {
+                if (logger != null) addInterceptor(loggingInterceptor(logger))
+            }
+            .build()
+    }
+
+    private fun loggingInterceptor(logger: (String) -> Unit): HttpLoggingInterceptor =
+        HttpLoggingInterceptor { logger(it) }.apply {
+            level = HttpLoggingInterceptor.Level.HEADERS
+            redactHeader("Authorization")
+            redactHeader("X-API-Key")
+        }
 
     fun invalidate(
         baseUrl: String,
@@ -113,7 +123,7 @@ class ApiClientFactory(
         authMode: String
     ) {
         val normalized = (BaseUrlValidator.validate(baseUrl) as? AppResult.Success)?.value ?: baseUrl
-        cache.remove("$normalized|$credentialId|$authMode")
+        cache.remove(cacheKey(normalized, credentialId, authMode))
     }
 
     fun invalidateAll() {
@@ -121,4 +131,17 @@ class ApiClientFactory(
     }
 
     fun cachedCount(): Int = cache.size
+
+    private fun cacheKey(
+        normalizedBaseUrl: String,
+        credentialId: String?,
+        authMode: String
+    ): String = "$normalizedBaseUrl|$credentialId|$authMode"
+
+    private companion object {
+        const val CONNECT_TIMEOUT_SECONDS = 10L
+        const val JSON_TIMEOUT_SECONDS = 130L
+        const val SSE_READ_TIMEOUT_SECONDS = 30L
+        const val NO_CALL_TIMEOUT = 0L
+    }
 }

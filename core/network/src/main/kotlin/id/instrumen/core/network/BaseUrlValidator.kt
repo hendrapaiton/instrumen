@@ -18,23 +18,38 @@ object BaseUrlValidator {
         raw: String,
         requireHttps: Boolean = false
     ): AppResult<String> {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return failure("base URL kosong")
-        val url = trimmed.toHttpUrlOrNull() ?: return failure("base URL tidak valid")
-        if (url.scheme != "http" && url.scheme != "https") return failure("skema harus http atau https")
-        if (requireHttps && url.scheme != "https") return failure("https wajib untuk konfigurasi ini")
-        if (url.username.isNotEmpty() || url.password.isNotEmpty()) return failure("userinfo tidak diizinkan")
-        if (url.fragment != null) return failure("fragment tidak diizinkan")
-        if (url.query != null) return failure("query tidak diizinkan")
-        if (url.host.isBlank()) return failure("host wajib ada")
-        val normalized = if (url.pathSegments.lastOrNull().isNullOrEmpty() && url.toString().endsWith("/")) {
+        val url = raw.trim().takeIf { it.isNotEmpty() }?.toHttpUrlOrNull()
+        val rejection = rejectionReason(url, requireHttps)
+        return if (url == null || rejection != null) {
+            AppResult.Failure(
+                AppError(
+                    AppError.Kind.VALIDATION,
+                    message = rejection ?: "base URL kosong atau tidak valid"
+                )
+            )
+        } else {
+            AppResult.Success(normalize(url))
+        }
+    }
+
+    private fun rejectionReason(
+        url: HttpUrl?,
+        requireHttps: Boolean
+    ): String? = when {
+        url == null -> "base URL tidak valid"
+        url.scheme != "http" && url.scheme != "https" -> "skema harus http atau https"
+        requireHttps && url.scheme != "https" -> "https wajib untuk konfigurasi ini"
+        url.username.isNotEmpty() || url.password.isNotEmpty() -> "userinfo tidak diizinkan"
+        url.fragment != null -> "fragment tidak diizinkan"
+        url.query != null -> "query tidak diizinkan"
+        url.host.isBlank() -> "host wajib ada"
+        else -> null
+    }
+
+    private fun normalize(url: HttpUrl): String =
+        if (url.pathSegments.lastOrNull().isNullOrEmpty() && url.toString().endsWith("/")) {
             url.toString()
         } else {
             url.newBuilder().addPathSegment("").build().toString()
         }
-        return AppResult.Success(normalized)
-    }
-
-    private fun failure(message: String): AppResult.Failure =
-        AppResult.Failure(AppError(AppError.Kind.VALIDATION, message = message))
 }

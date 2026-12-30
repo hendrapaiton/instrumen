@@ -43,24 +43,24 @@ object ErrorMapper {
     )
 
     private fun kindForStatus(status: Int): AppError.Kind = when (status) {
-        400 -> AppError.Kind.VALIDATION
-        401 -> AppError.Kind.CREDENTIALS
-        403 -> AppError.Kind.FORBIDDEN
-        404 -> AppError.Kind.NOT_FOUND
-        408 -> AppError.Kind.TIMEOUT
-        413 -> AppError.Kind.PAYLOAD_TOO_LARGE
-        429 -> AppError.Kind.RATE_LIMITED
+        HTTP_BAD_REQUEST -> AppError.Kind.VALIDATION
+        HTTP_UNAUTHORIZED -> AppError.Kind.CREDENTIALS
+        HTTP_FORBIDDEN -> AppError.Kind.FORBIDDEN
+        HTTP_NOT_FOUND -> AppError.Kind.NOT_FOUND
+        HTTP_REQUEST_TIMEOUT -> AppError.Kind.TIMEOUT
+        HTTP_PAYLOAD_TOO_LARGE -> AppError.Kind.PAYLOAD_TOO_LARGE
+        HTTP_TOO_MANY_REQUESTS -> AppError.Kind.RATE_LIMITED
         else -> AppError.Kind.SERVER
     }
 
     private fun fallbackMessage(status: Int): String = when (status) {
-        400 -> "invalid request"
-        401 -> "invalid authentication credentials"
-        403 -> "insufficient permissions"
-        404 -> "not found"
-        408 -> "request timed out"
-        413 -> "request payload too large"
-        429 -> "rate limited"
+        HTTP_BAD_REQUEST -> "invalid request"
+        HTTP_UNAUTHORIZED -> "invalid authentication credentials"
+        HTTP_FORBIDDEN -> "insufficient permissions"
+        HTTP_NOT_FOUND -> "not found"
+        HTTP_REQUEST_TIMEOUT -> "request timed out"
+        HTTP_PAYLOAD_TOO_LARGE -> "request payload too large"
+        HTTP_TOO_MANY_REQUESTS -> "rate limited"
         else -> "internal server error"
     }
 
@@ -71,18 +71,31 @@ object ErrorMapper {
     )
 
     private fun parseEnvelope(body: ByteArray): Envelope? {
-        if (body.isEmpty()) return null
         val text = body.decodeToString().trim()
-        if (!text.startsWith("{")) return null
-        val root = runCatching { OrkestraJson.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return null
-        val error = root["error"] as? JsonObject ?: return null
-        return Envelope(
-            message = error.string("message"),
-            code = error.string("code"),
-            param = error.string("param")
-        )
+        if (body.isEmpty() || !text.startsWith("{")) return null
+        return parseEnvelopeText(text)
+    }
+
+    private fun parseEnvelopeText(text: String): Envelope? {
+        val root = runCatching { OrkestraJson.parseToJsonElement(text) }.getOrNull() as? JsonObject
+        val error = root?.get("error") as? JsonObject
+        return error?.let {
+            Envelope(
+                message = it.string("message"),
+                code = it.string("code"),
+                param = it.string("param")
+            )
+        }
     }
 
     private fun JsonObject.string(field: String): String? =
         (this[field] as? JsonPrimitive)?.contentOrNull
+
+    private const val HTTP_BAD_REQUEST = 400
+    private const val HTTP_UNAUTHORIZED = 401
+    private const val HTTP_FORBIDDEN = 403
+    private const val HTTP_NOT_FOUND = 404
+    private const val HTTP_REQUEST_TIMEOUT = 408
+    private const val HTTP_PAYLOAD_TOO_LARGE = 413
+    private const val HTTP_TOO_MANY_REQUESTS = 429
 }

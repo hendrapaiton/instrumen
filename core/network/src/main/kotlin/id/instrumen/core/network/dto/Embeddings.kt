@@ -48,10 +48,12 @@ object EmbeddingVectors {
         is JsonPrimitive -> {
             val text = element.contentOrNull ?: error("embedding primitive bukan string")
             val bytes = Base64.getDecoder().decode(text)
-            require(bytes.size % 4 == 0) { "ukuran base64 embedding bukan kelipatan 4" }
+            require(bytes.size % BYTES_PER_FLOAT == 0) { "ukuran base64 embedding bukan kelipatan 4" }
             val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
             FloatArray(buffer.remaining()).also { buffer.get(it) }
         }
         else -> error("bentuk embedding tidak dikenal")
     }
+
+    private const val BYTES_PER_FLOAT = 4
 }

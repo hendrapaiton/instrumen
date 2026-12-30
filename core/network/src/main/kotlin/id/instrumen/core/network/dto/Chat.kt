@@ -115,14 +115,19 @@ object ToolChoiceSerializer : KSerializer<ToolChoiceDto> {
 
     override fun deserialize(decoder: Decoder): ToolChoiceDto {
         val element = (decoder as JsonDecoder).decodeJsonElement()
-        if (element is JsonPrimitive) return ToolChoiceDto.Keyword(element.content)
-        val obj = element as? JsonObject ?: throw SerializationException("expected string or object")
-        val type = obj["type"]?.jsonPrimitive?.contentOrNull
-        if (type == "function") {
-            val fn = obj["function"] as? JsonObject ?: throw SerializationException("missing function")
-            return ToolChoiceDto.Function(fn["name"]?.jsonPrimitive?.contentOrNull ?: "")
+        val obj = element as? JsonObject
+        val type = obj?.get("type")?.jsonPrimitive?.contentOrNull
+        return when {
+            element is JsonPrimitive -> ToolChoiceDto.Keyword(element.content)
+            type == "function" -> ToolChoiceDto.Function(functionName(obj))
+            obj != null -> ToolChoiceDto.Keyword(type ?: "")
+            else -> throw SerializationException("expected string or object")
         }
-        return ToolChoiceDto.Keyword(type ?: "")
+    }
+
+    private fun functionName(obj: JsonObject?): String {
+        val fn = obj?.get("function") as? JsonObject ?: throw SerializationException("missing function")
+        return fn["name"]?.jsonPrimitive?.contentOrNull ?: ""
     }
 }
 

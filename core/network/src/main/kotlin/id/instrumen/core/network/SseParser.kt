@@ -59,9 +59,16 @@ class SseParser {
         return String(withoutCr, Charsets.UTF_8)
     }
 
-    private fun processLine(line: String): SseEvent? {
-        if (line.isEmpty()) return dispatch()
-        if (line.startsWith(":")) return null
+    private fun processLine(line: String): SseEvent? = when {
+        line.isEmpty() -> dispatch()
+        line.startsWith(":") -> null
+        else -> {
+            collectField(line)
+            null
+        }
+    }
+
+    private fun collectField(line: String) {
         val colon = line.indexOf(':')
         val field = if (colon >= 0) line.substring(0, colon) else line
         var value = if (colon >= 0) line.substring(colon + 1) else ""
@@ -71,7 +78,6 @@ class SseParser {
             "event" -> eventName = value
             else -> Unit
         }
-        return null
     }
 
     private fun dispatch(): SseEvent? {

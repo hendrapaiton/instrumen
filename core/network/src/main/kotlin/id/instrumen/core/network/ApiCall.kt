@@ -13,7 +13,7 @@ import java.io.IOException
  */
 suspend fun <T> runApi(block: suspend () -> T): AppResult<T> = try {
     AppResult.Success(block())
-} catch (e: MissingCredentialException) {
+} catch (ignored: MissingCredentialException) {
     AppResult.Failure(
         AppError(
             kind = AppError.Kind.CREDENTIALS,
@@ -26,11 +26,11 @@ suspend fun <T> runApi(block: suspend () -> T): AppResult<T> = try {
     val body = response?.errorBody()?.bytes() ?: ByteArray(0)
     val headers = response?.headers() ?: okhttp3.Headers.headersOf()
     AppResult.Failure(ErrorMapper.map(e.code(), headers, body))
-} catch (e: IOException) {
+} catch (ignored: IOException) {
     AppResult.Failure(
         AppError(kind = AppError.Kind.NETWORK, message = "jaringan tidak terjangkau")
     )
-} catch (e: IllegalStateException) {
+} catch (ignored: IllegalStateException) {
     // Converter/serialisasi menerima respons di luar kontrak.
     AppResult.Failure(
         AppError(kind = AppError.Kind.STREAM, message = "respons tidak sesuai kontrak")

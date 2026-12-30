@@ -258,10 +258,19 @@ class ContractTest {
         val cancelled = runApi { api.responses.cancel(created.id) }.successValue()
         assertEquals("completed", cancelled.status)
 
-        val paths = generateSequence { if (server.requestCount > 0) server.takeRequest(1, TimeUnit.SECONDS)?.path else null }
+        val paths = generateSequence {
+            if (server.requestCount > 0) server.takeRequest(1, TimeUnit.SECONDS)?.path else null
+        }
             .take(3)
             .toList()
-        assertEquals(listOf("/v1/responses", "/v1/responses/${created.id}", "/v1/responses/${created.id}/cancel"), paths)
+        assertEquals(
+            listOf(
+                "/v1/responses",
+                "/v1/responses/${created.id}",
+                "/v1/responses/${created.id}/cancel"
+            ),
+            paths
+        )
     }
 
     @Test
@@ -485,7 +494,10 @@ class ContractTest {
         val request = CreateResponseRequest(input = ResponseInput.Text("hello"))
         val results = clients().streams.responseStream(server.url("/").toString(), request).toList()
         assertTrue(results.any { it is AppResult.Failure && it.failureError().errorCode == "stream_error" })
-        assertTrue(results.filterIsInstance<AppResult.Success<ResponseStreamEvent>>().none { it.value.status == "completed" })
+        assertTrue(
+            results.filterIsInstance<AppResult.Success<ResponseStreamEvent>>()
+                .none { it.value.status == "completed" }
+        )
     }
 
     @Test

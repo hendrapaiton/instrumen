@@ -69,12 +69,11 @@ class ValidatorTest {
 
     @Test
     fun rejectsObjectWithoutAdditionalPropertiesFalse() {
-        assertTrue(violations("""{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]}""").isNotEmpty())
-        assertTrue(
-            violations(
-                """{"type":"object","properties":{"a":{"type":"string"}},"required":["a"],"additionalProperties":true}"""
-            ).isNotEmpty()
-        )
+        val missing = """{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]}"""
+        assertTrue(violations(missing).isNotEmpty())
+        val explicitTrue = """{"type":"object","properties":{"a":{"type":"string"}},""" +
+            """"required":["a"],"additionalProperties":true}"""
+        assertTrue(violations(explicitTrue).isNotEmpty())
     }
 
     @Test
