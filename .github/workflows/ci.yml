@@ -1,6 +1,9 @@
 name: CI
 
-# Gerbang mutu Fase 1 (D9), disederhanakan menjadi 2 job:
+# Gerbang mutu Fase 1 (D9) — KEDUA job adalah required status check pada
+# branch protection `main`: fitur setiap fase wajib lolos di GitHub Actions
+# (Windows gates + Linux gates/apksim) sebelum bisa merge. Disederhanakan
+# menjadi 2 job:
 # - Linux: verify.sh penuh termasuk instrumented test di apksim (D12,
 #   image terpin di scripts/verify.sh) pada setiap push/PR — run manual
 #   terbukti ~2 menit sehingga tidak perlu job gates terpisah.
@@ -56,6 +59,11 @@ jobs:
   linux-apksim:
     name: Linux gates + apksim (Gradle)
     runs-on: ubuntu-latest
+    env:
+      # Tahap apksim WAJIB di CI: skip/tanpa Docker/0 test = job gagal.
+      # Kedua job adalah required status check branch protection `main`,
+      # sehingga fitur tiap fase tidak bisa merge sebelum lolos di sini.
+      APKSIM_REQUIRED: '1'
     steps:
       - uses: actions/checkout@v4
 
