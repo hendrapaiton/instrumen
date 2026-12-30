@@ -7,8 +7,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Smoke test instrumented minimal P0. Dijalankan di apksim Linux (D12) melalui
- * script gerbang `scripts/verify.sh`, bukan di AVD.
+ * Smoke test instrumented minimal P0. Di Linux dijalankan di apksim (D12)
+ * melalui `scripts/verify.sh`; di Windows dijalankan di AVD API 33 melalui
+ * `scripts/verify.ps1` (apksim tidak dipakai di Windows).
  */
 @RunWith(AndroidJUnit4::class)
 class ExampleInstrumentedTest {

@@ -113,12 +113,4 @@ detekt {
     config.setFrom(files("$rootDir/detekt/detekt.yml"))
 }
 
-// Compose UI 1.5.4 menarik emoji2 1.4.0 yang mensyaratkan compileSdk 34;
-// paksa versi SDK-33 (1.3.0) agar tetap compileSdk 33 (D11). Hapus paksaaan
-// ini bila compileSdk kelak dinaikkan.
-configurations.configureEach {
-    resolutionStrategy {
-        force("androidx.emoji2:emoji2:${libs.versions.emoji2.get()}")
-        force("androidx.emoji2:emoji2-views-helper:${libs.versions.emoji2.get()}")
-    }
-}
+// Paksa emoji2 1.3.0 (SDK 33) kini di build.gradle.kts root untuk semua modul.

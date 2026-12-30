@@ -40,7 +40,22 @@ bash scripts/verify.sh        # gerbang penuh: assemble + unit test + lint + det
 ./gradlew testDebugUnitTest   # unit test JVM
 ```
 
+Di Windows (PowerShell, tanpa apksim — D12 hanya untuk Linux):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
+# gerbang yang sama + instrumented test di AVD API 33 (androbalap_api33)
+```
+
+`verify.ps1` juga memperbaiki `sdk.dir` di `local.properties` bila masih
+menunjuk SDK Linux (`/root/android-sdk`) ke SDK Windows dari `ANDROID_HOME`
+atau `%LOCALAPPDATA%\Android\Sdk`.
+
 ## Simulator di Linux: apksim/droidsim, bukan AVD (D12)
+
+> Di **Windows**, aturan ini tidak berlaku: apksim tidak dipakai, instrumented
+> test berjalan di AVD API 33 (`androbalap_api33`) via `scripts/verify.ps1`,
+> dan profil server memakai `10.0.2.2:3000` (emulator) atau `adb reverse`.
 
 Di Linux/WSL, APK dan instrumented test dijalankan dengan **apksim/droidsim**
 (headless, satu proses, tanpa VM/KVM), bukan Android Emulator/AVD:

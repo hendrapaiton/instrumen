@@ -123,6 +123,15 @@ KVM (`/dev/kvm`). Dua varian yang diakui, keduanya belum terinstal di host ini p
 - **droidsim (Google, di dalam Android CLI)**: `ANDROID_CLI_APKSIM=1 android apksim …`
   untuk x86-64 Linux; dipin sebagai alternatif bila Android CLI resmi dipakai.
 
+**Lingkup platform (penegasan Fase 1, host Windows):** keputusan D12/apksim di
+bawah ini **hanya berlaku di Linux/WSL**. Di Windows, apksim **tidak dipakai** —
+APK dan instrumented test dijalankan di AVD Android Emulator API 33
+(`androbalap_api33`) atau perangkat fisik via `connectedDebugAndroidTest`,
+digerbangkan oleh `scripts/verify.ps1` (cermin Windows dari `scripts/verify.sh`).
+Alasan: AVD Windows memang tersedia dan menjadi satu-satunya jalur yang dapat
+menguji perilaku framework nyata (Keystore, Room, process death) untuk fase
+berikutnya.
+
 Konsekuensi yang diterima dan wajib dijaga:
 
 1. Gerbang instrumented/UI di Linux berjalan di apksim (headless), **bukan** di
