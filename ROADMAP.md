@@ -408,11 +408,15 @@ fitur apa pun ditulis.
       AVD) — pin versi image `ghcr.io/aglose/apksim` dan jalankan `instrument.py` atas APK
       aplikasi + APK androidTest. *Selesai 2026-12-30 (D9): remote GitHub
       `hendrapaiton/instrumen`, workflow `.github/workflows/ci.yml` (commit `6d9ec70`,
-      diperbaiki mode-exec `8cb41d4`) — disederhanakan 2026-12-30 menjadi 2 job: Windows
-      (cermin `verify.ps1 -SkipInstrumented`; AVD tetap lokal) dan Linux `verify.sh` penuh
-      termasuk apksim di setiap push/PR (image terpin `ghcr.io/aglose/apksim:0.109.0`;
-      jadwal mingguan/manual tetap ada). Branch protection `main` terpasang
-      (wajib PR + kedua status check; repo dibuat publik oleh pemilik agar protection tersedia
+      diperbaiki mode-exec `8cb41d4`) — disederhanakan 2026-12-30 menjadi 2 job
+      (Windows + Linux), lalu disesuaikan ke standar industri Android CI di hari yang
+      sama: **satu job Linux** menjalankan `verify.sh` penuh termasuk apksim di setiap
+      push/PR (image terpin `ghcr.io/aglose/apksim:0.109.0`; jadwal mingguan/manual tetap
+      ada), dengan `APKSIM_REQUIRED=1`, timeout 30 menit, concurrency cancel-in-progress
+      khusus PR, dan action versi major terkini (`checkout@v7`, `setup-java@v6`,
+      `setup-gradle@v6`). Windows tetap gerbang lokal via `verify.ps1` (AVD tidak ke CI).
+      Branch protection `main` terpasang
+      (wajib PR + required check Linux; repo dibuat publik oleh pemilik agar protection tersedia
       di plan free — target privat D9 berubah menjadi publik).*
 
 **Gerbang selesai:**
@@ -671,9 +675,11 @@ tanpa URL embed.
 
 - Setiap PR: `assembleDebug`, `testDebugUnitTest`, `lintDebug`, `detekt`, `ktlintCheck`,
   `assembleRelease` (instruksi persis mengikuti konfigurasi repo Android).
-- **Setiap fase wajib lolos GitHub Actions sebelum merge:** kedua job
-  (`Windows gates (Gradle)` + `Linux gates + apksim (Gradle)`) adalah required
-  status check (strict) pada branch protection `main`. Tahap apksim wajib di CI
+- **Setiap fase wajib lolos GitHub Actions sebelum merge:** sesuai standar
+  industri Android CI, satu job Linux (`Linux gates + apksim (Gradle)`) adalah
+  required status check (strict, `enforce_admins`) pada branch protection
+  `main` — job Windows di CI dihapus 2026-12-30 dan gerbang Windows tetap
+  berjalan lokal via `scripts/verify.ps1` di host Windows. Tahap apksim wajib di CI
   (`APKSIM_REQUIRED=1` pada job Linux: skip/tanpa Docker/0 test yang tereksekusi
   = gagal). Test instrumented yang Android-specific (Room/Keystore/dst.)
   ditempatkan di `app/src/androidTest` agar benar-benar berjalan di apksim;
