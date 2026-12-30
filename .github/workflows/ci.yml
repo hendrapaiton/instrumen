@@ -1,23 +1,21 @@
 name: CI
 
-# Gerbang mutu Fase 1 (D9) — KEDUA job adalah required status check pada
-# branch protection `main`: fitur setiap fase wajib lolos di GitHub Actions
-# (Windows gates + Linux gates/apksim) sebelum bisa merge. Disederhanakan
-# menjadi 2 job:
-# - Linux: verify.sh penuh termasuk instrumented test di apksim (D12,
-#   image terpin di scripts/verify.sh) pada setiap push/PR — run manual
-#   terbukti ~2 menit sehingga tidak perlu job gates terpisah.
-# - Windows: verify.ps1 -SkipInstrumented (cermin verify.sh tanpa
-#   instrumented); instrumented di AVD API 33 tetap dijalankan lokal
-#   oleh verify.ps1 penuh, karena akselerasi emulator di runner
-#   windows-latest tidak terjamin dan rawan flaky.
+# Standar industri Android CI: satu job Linux sebagai required status check
+# pada branch protection `main` (strict, enforce_admins). Job ini menjalankan
+# seluruh gerbang mutu lewat scripts/verify.sh — cermin persis gerbang lokal:
+# assemble debug+release, unit test semua modul, lint, detekt, ktlint, dan
+# instrumented test di apksim (D12) pada setiap push/PR.
+#
+# Windows tidak lagi menjadi job CI (runner Android standar adalah Linux);
+# di host Windows gerbang lokal tetap scripts/verify.ps1 penuh termasuk
+# instrumented test di AVD API 33 (D12 hanya untuk Linux/CI).
 
 on:
   push:
     branches: [main]
   pull_request:
   schedule:
-    # Mingguan, Senin 01:00 UTC — regresi apksim/toolchain terdeteksi
+    # Mingguan, Senin 01:00 UTC — regresi toolchain/apksim terdeteksi
     # berkala meski tidak ada push.
     - cron: '0 1 * * 1'
   workflow_dispatch:
@@ -25,54 +23,31 @@ on:
 permissions:
   contents: read
 
+# Run PR lama dibatalkan otomatis saat ada push baru ke branch yang sama
+# (hemat menit CI); push ke main/schedule tidak dibatalkan.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  windows-gates:
-    name: Windows gates (Gradle)
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-
-      - name: Install Android SDK 33
-        shell: pwsh
-        run: |
-          $sdk = $env:ANDROID_HOME
-          if (-not $sdk) { $sdk = "$env:LOCALAPPDATA\Android\Sdk" }
-          $sdkmanager = "$sdk\cmdline-tools\latest\bin\sdkmanager.bat"
-          if (Test-Path $sdkmanager) {
-            "y`n" * 20 | & $sdkmanager --sdk_root=$sdk --licenses | Out-Null
-            & $sdkmanager --sdk_root=$sdk "platforms;android-33" "build-tools;34.0.0" "platform-tools"
-          } else {
-            throw "sdkmanager tidak ditemukan di $sdk — pasang Android cmdline-tools di runner"
-          }
-
-      - name: Gradle gates (tanpa instrumented; AVD lokal via verify.ps1 penuh)
-        shell: pwsh
-        run: powershell -ExecutionPolicy Bypass -File scripts/verify.ps1 -SkipInstrumented
-
   linux-apksim:
     name: Linux gates + apksim (Gradle)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
-      # Tahap apksim WAJIB di CI: skip/tanpa Docker/0 test = job gagal.
-      # Kedua job adalah required status check branch protection `main`,
-      # sehingga fitur tiap fase tidak bisa merge sebelum lolos di sini.
+      # Tahap apksim WAJIB: skip/tanpa Docker/0 test yang tereksekusi = gagal.
       APKSIM_REQUIRED: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Install Android SDK 33
         run: |
