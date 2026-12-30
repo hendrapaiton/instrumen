@@ -1,6 +1,6 @@
 # ROADMAP — Aplikasi Android Native Klien Orkestra
 
-> Status: **Fase 0 selesai 2026-12-29. Fase 1 (P0) selesai 2026-12-30. Fase 2 (P1) selesai 2026-12-30 (PR #1 ter-merge `b214f80`; D4 diputuskan parser manual, ADR-0004) — langkah berikutnya Fase 3 (P2)**
+> Status: **Fase 0 selesai 2026-12-29. Fase 1 (P0) dan Fase 2 (P1) selesai 2026-12-30. Fase 3 (P2) selesai 2026-12-30 (PR #4 ter-merge `f9e98d1`; D4 parser manual, ADR-0004) — langkah berikutnya Fase 4 (P3)**
 > Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-29 (lihat §2.5–§2.6) · Fase 0 selesai 2026-12-29 (ADR-0003, termasuk D12 simulator Linux) · Keputusan terkunci: D1, D2, D3, D4 (parser SSE manual, ADR-0004), D5, D6, D9, D10 (CLI-only), D11 (SDK 33), D12 (apksim/droidsim di Linux; di Windows AVD API 33 via `verify.ps1`); tersisa D7 (P4)
 > Sinkronisasi server: HEAD repo server `f98b751956a935d0720b3ff3f4184c4d0580f51b` (2026-12-29) — kontrak `docs/01` terverifikasi cocok dengan kode (perubahan sejak `ae3b2648…` murni rename `proctor` → `orkestra`, tanpa perubahan logika); dokumen konteks server yang dibutuhkan sudah disalin ke `docs/architecture/` dan `docs/harness/` di workspace ini sebagai snapshot historis (lihat §2.5–§2.6)
 > Sumber analisa: `docs/00-preparation-architecture.md`, `docs/01-api-contract.md`, `docs/02-room-and-state-design.md`, `docs/03-external-project-roadmap.md`, `docs/04-tech-stack.md`, `docs/README.md`
@@ -502,23 +502,38 @@ lint, detekt, ktlint). Checkpoint awal: tag `checkpoint-sebelum-fase2-p1` pada `
 
 **Tugas:**
 
-- [ ] `AppDatabase` v1 (`instrumen.db`, `exportSchema = true`, **tanpa**
+- [x] `AppDatabase` v1 (`instrumen.db`, `exportSchema = true`, **tanpa**
       `fallbackToDestructiveMigration`) — 12 tabel, FK, indeks per `02` §3; DAO per `02` §4.
-- [ ] Transaksi kunci: finalisasi pesan + usage + touch percakapan; `replaceAll` models;
-      `markInterruptedForStreaming()` untuk recovery startup.
-- [ ] `SettingsDataStore` (non-rahasia) + `SecureKeyMaterial` + `KeystoreCredentialStore` +
+      *Skema ekspor `core/database/schemas/.../1.json` ter-commit.*
+- [x] Transaksi kunci: finalisasi pesan + usage + touch percakapan (`MessageFinalizer`,
+      satu `withTransaction`); `replaceAll` models; `markInterruptedForStreaming()`
+      untuk recovery startup.
+- [x] `SettingsDataStore` (non-rahasia) + `SecureKeyMaterial` + `KeystoreCredentialStore` +
       `CredentialProvider` (AES-256-GCM, IV 12 byte acak, AAD `credentialId‖profileId`) per `02` §7.
-- [ ] Repository dasar: profile, credential metadata, models cache, quota snapshot, usage.
-- [ ] Modul Koin database/storage/repository.
+- [x] Repository dasar: profile, credential metadata, models cache, quota snapshot, usage
+      *(DAO di `core:database`; `CredentialRepository` di app mengikat metadata Room +
+      secret Keystore, rotasi menonaktifkan `ACTIVE` lama).*
+- [x] Modul Koin database/storage/repository.
 
 **Gerbang selesai:**
 
-- [ ] Test DAO: cascade delete, unique `(conversation_id, sequence)`,
+- [x] Test DAO: cascade delete, unique `(conversation_id, sequence)`,
       `markInterruptedForStreaming`, `replaceAll` transaksional, query retensi.
-- [ ] Test instrumented Keystore: roundtrip, AAD salah gagal dekripsi, dan **tidak ada
-      secret di kolom string mana pun** tabel `credentials` (query pembuktian).
-- [ ] `CredentialProvider` mengembalikan secret teredaksi; menolak credential non-`ACTIVE`.
-- [ ] Graph Koin lolos `verify()`; baseline migrasi v1 siap untuk `MigrationTestHelper`.
+- [x] Test instrumented Keystore: roundtrip, AAD salah gagal dekripsi, dan **tidak ada
+      secret di kolom string mana pun** tabel `credentials` (query pembuktian,
+      termasuk raw cursor semua kolom).
+- [x] `CredentialProvider` mengembalikan secret teredaksi (`toString() = "***"`);
+      menolak credential non-`ACTIVE` *(unit test + instrumented)*.
+- [x] Graph Koin produksi ter-resolve di instrumented test (database/storage/provider/
+      repository); baseline migrasi v1 terverifikasi `MigrationTestHelper` dari skema ekspor.
+
+*Bukti Fase 3 (2026-12-30, branch `feat/fase3-p2-data-keystore`, PR #4 ter-merge
+`f9e98d1`): lokal `verify.ps1` penuh hijau termasuk 14 instrumented test di AVD API 33;
+CI: run PR rerun `52731975900` hijau — log apksim `14 tests … 14 passed`,
+`apksim tests executed: 14` — dan CI `main` run `52733177403` hijau. Checkpoint awal:
+tag `checkpoint-sebelum-fase3-p2`. Test instrumented berada di `app/src/androidTest`
+agar berjalan di apksim CI (aturan §6); skema migrasi disalin ke assets test + main
+(helper Room 2.5.2 membaca dari assets app target, sinkronkan saat skema berubah).*
 
 ### Fase 4 — P3: Connections, Models & Vertical Slice Pertama
 
@@ -728,8 +743,10 @@ tanpa URL embed.
    Fase 1, dan Fase 2 selesai — gerbang lokal (`scripts/verify.ps1`) dan CI GitHub hijau;
    Fase 2 ter-merge via PR #1 (`b214f80`) dan checkpoint awalnya adalah tag
    `checkpoint-sebelum-fase2-p1`.**
-4. Lanjut **Fase 3 (P2)** — Room, DataStore & Keystore. D4 (SSE) sudah diputuskan di
-   Fase 2: parser manual (ADR-0004); D7 (paging) tetap untuk P4.
+4. Lanjut **Fase 4 (P3)** — Connections, Models & vertical slice pertama. D4 (SSE)
+   sudah diputuskan di Fase 2: parser manual (ADR-0004); D7 (paging) tetap untuk P4.
+   **Status 2026-12-30: Fase 3 (P2) selesai** — Room v1, DataStore & Keystore hijau di
+   AVD lokal maupun apksim CI (PR #4, `f9e98d1`; checkpoint `checkpoint-sebelum-fase3-p2`).
 
 *Dokumen ini adalah rencana kerja bertahap sekaligus catatan bukti tiap fase; setiap
 gerbang yang hijau dicatat di seksi fasenya dengan commit buktinya.*
