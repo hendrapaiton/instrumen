@@ -59,6 +59,15 @@ interface CredentialDao {
         activeStatus: CredentialStatus = CredentialStatus.ACTIVE
     ): CredentialEntity?
 
+    @Query(
+        "SELECT * FROM credentials WHERE profile_id = :profileId AND kind = :kind " +
+            "ORDER BY created_at DESC LIMIT 1"
+    )
+    suspend fun getLatestForProfileKind(
+        profileId: String,
+        kind: CredentialKind
+    ): CredentialEntity?
+
     @Query("SELECT * FROM credentials WHERE id = :id")
     suspend fun getById(id: String): CredentialEntity?
 
