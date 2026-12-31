@@ -45,7 +45,7 @@ private fun escapeJsonString(value: String): String = buildString {
             '\n' -> append("\\n")
             '\r' -> append("\\r")
             '\t' -> append("\\t")
-            else -> if (char.code < 0x20) append("\\u%04x".format(char.code)) else append(char)
+            else -> if (char < ' ') append("\\u%04x".format(char.code)) else append(char)
         }
     }
 }

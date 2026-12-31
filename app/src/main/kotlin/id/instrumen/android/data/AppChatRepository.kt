@@ -33,6 +33,7 @@ private const val MAX_TITLE_LENGTH = 60
 private const val MAX_PARAMETERS_BYTES = 65_536
 
 /** Repository percakapan/pesan berbasis Room (`02` §4). */
+@Suppress("TooManyFunctions")
 class AppChatRepository(
     private val conversationDao: ConversationDao,
     private val messageDao: MessageDao,
@@ -140,52 +141,66 @@ class AppChatRepository(
         toolChoice: ToolChoiceMode?,
         useTools: Boolean
     ): AppResult<Unit> {
-        val existing = conversationDao.getById(id) ?: return notFound()
+        val existing = conversationDao.getById(id)
         val enabledTools = toolDefinitionDao.getEnabled().map { it.toItem() }
         val structural = ChatRequestValidator.validateOutputConfig(outputMode, toolChoice, enabledTools)
-        if (structural is AppResult.Failure) return structural
-        if (outputMode is OutputMode.JsonSchema) {
-            val schemaCheck = strictSchemaFailure(outputMode.schemaJson, "response_format")
-            if (schemaCheck != null) return schemaCheck
+        val schemaFailure = (outputMode as? OutputMode.JsonSchema)?.let {
+            strictSchemaFailure(it.schemaJson, "response_format")
         }
-        conversationDao.upsert(
-            existing.copy(
-                responseFormatJson = outputMode.toResponseFormatJson(),
-                toolChoice = toolChoice?.toColumn(),
-                useTools = useTools,
-                updatedAt = clock.nowMillis()
-            )
-        )
-        return AppResult.Success(Unit)
+        return when {
+            existing == null -> notFound()
+            structural is AppResult.Failure -> structural
+            schemaFailure != null -> schemaFailure
+            else -> {
+                conversationDao.upsert(
+                    existing.copy(
+                        responseFormatJson = outputMode.toResponseFormatJson(),
+                        toolChoice = toolChoice?.toColumn(),
+                        useTools = useTools,
+                        updatedAt = clock.nowMillis()
+                    )
+                )
+                AppResult.Success(Unit)
+            }
+        }
     }
 
     override fun observeToolDefinitions(): Flow<List<ToolDefinitionItem>> =
         toolDefinitionDao.observeAll().map { list -> list.map { it.toItem() } }
 
     override suspend fun upsertToolDefinition(definition: ToolDefinitionItem): AppResult<Unit> {
-        if (definition.name.isBlank()) return invalidTool("Nama tool tidak boleh kosong")
-        if (definition.parametersJson.toByteArray(Charsets.UTF_8).size > MAX_PARAMETERS_BYTES) {
-            return invalidTool("Parameter tool melebihi batas 64 KiB")
+        val schemaFailure = if (definition.name.isBlank() ||
+            definition.parametersJson.toByteArray(Charsets.UTF_8).size > MAX_PARAMETERS_BYTES
+        ) {
+            null
+        } else {
+            strictSchemaFailure(definition.parametersJson, "tools")
         }
-        val schemaCheck = strictSchemaFailure(definition.parametersJson, "tools")
-        if (schemaCheck != null) return schemaCheck
         val duplicate = toolDefinitionDao.getAll()
             .firstOrNull { it.name == definition.name.trim() && it.id != definition.id }
-        if (duplicate != null) return invalidTool("Nama tool sudah ada")
-        val now = clock.nowMillis()
-        toolDefinitionDao.upsert(
-            ToolDefinitionEntity(
-                id = definition.id.ifBlank { UUID.randomUUID().toString() },
-                name = definition.name.trim(),
-                description = definition.description,
-                parametersJson = definition.parametersJson,
-                strict = definition.strict,
-                enabled = definition.enabled,
-                createdAt = now,
-                updatedAt = now
-            )
-        )
-        return AppResult.Success(Unit)
+        return when {
+            definition.name.isBlank() -> invalidTool("Nama tool tidak boleh kosong")
+            definition.parametersJson.toByteArray(Charsets.UTF_8).size > MAX_PARAMETERS_BYTES ->
+                invalidTool("Parameter tool melebihi batas 64 KiB")
+            schemaFailure != null -> schemaFailure
+            duplicate != null -> invalidTool("Nama tool sudah ada")
+            else -> {
+                val now = clock.nowMillis()
+                toolDefinitionDao.upsert(
+                    ToolDefinitionEntity(
+                        id = definition.id.ifBlank { UUID.randomUUID().toString() },
+                        name = definition.name.trim(),
+                        description = definition.description,
+                        parametersJson = definition.parametersJson,
+                        strict = definition.strict,
+                        enabled = definition.enabled,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                )
+                AppResult.Success(Unit)
+            }
+        }
     }
 
     override suspend fun deleteToolDefinition(id: String): AppResult<Unit> {
@@ -195,19 +210,24 @@ class AppChatRepository(
     }
 
     override suspend fun setToolEnabled(id: String, enabled: Boolean): AppResult<Unit> {
-        val existing = toolDefinitionDao.getById(id) ?: return notFound()
-        if (enabled && !existing.enabled &&
+        val existing = toolDefinitionDao.getById(id)
+        val limitReached = existing != null && enabled && !existing.enabled &&
             toolDefinitionDao.countEnabled() >= ChatRequestValidator.MAX_ENABLED_TOOLS
-        ) {
-            return invalidTool("Tool yang diaktifkan maksimal 16")
+        return when {
+            existing == null -> notFound()
+            limitReached -> invalidTool("Tool yang diaktifkan maksimal 16")
+            else -> {
+                toolDefinitionDao.upsert(existing.copy(enabled = enabled, updatedAt = clock.nowMillis()))
+                AppResult.Success(Unit)
+            }
         }
-        toolDefinitionDao.upsert(existing.copy(enabled = enabled, updatedAt = clock.nowMillis()))
-        return AppResult.Success(Unit)
     }
 
     private fun strictSchemaFailure(schemaJson: String, param: String): AppResult.Failure? {
         val element = runCatching { OrkestraJson.parseToJsonElement(schemaJson) }.getOrNull()
-            ?: return AppResult.Failure(
+        val firstViolation = element?.let { StrictJsonSchemaValidator.validate(it).firstOrNull() }
+        return when {
+            element == null -> AppResult.Failure(
                 AppError(
                     kind = AppError.Kind.VALIDATION,
                     message = "JSON skema tidak valid",
@@ -215,11 +235,16 @@ class AppChatRepository(
                     errorCode = "invalid_value"
                 )
             )
-        val violations = StrictJsonSchemaValidator.validate(element)
-        val first = violations.firstOrNull() ?: return null
-        return AppResult.Failure(
-            AppError(kind = AppError.Kind.VALIDATION, message = first, param = param, errorCode = "invalid_value")
-        )
+            firstViolation != null -> AppResult.Failure(
+                AppError(
+                    kind = AppError.Kind.VALIDATION,
+                    message = firstViolation,
+                    param = param,
+                    errorCode = "invalid_value"
+                )
+            )
+            else -> null
+        }
     }
 
     private fun invalidTool(message: String): AppResult.Failure = AppResult.Failure(

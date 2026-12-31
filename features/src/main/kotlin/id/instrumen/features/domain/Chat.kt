@@ -76,6 +76,7 @@ data class GenerationSnapshot(
 )
 
 /** Repository percakapan/pesan berbasis Room (implementasi di app/data). */
+@Suppress("TooManyFunctions")
 interface ChatRepository {
     fun observeConversations(profileId: String?): Flow<List<ConversationItem>>
     fun observeMessages(conversationId: String): Flow<List<ChatMessageItem>>

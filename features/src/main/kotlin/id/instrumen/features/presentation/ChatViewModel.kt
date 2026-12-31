@@ -87,6 +87,7 @@ sealed interface ChatUiAction {
 }
 
 /** ViewModel Chat UDF (`02` §5.1): Room + snapshot coordinator adalah sumber state. */
+@Suppress("TooManyFunctions")
 class ChatViewModel(
     private val profileStore: ProfileStore,
     private val chatRepository: ChatRepository,
@@ -177,62 +178,76 @@ class ChatViewModel(
     }
 
     fun onAction(action: ChatUiAction) {
+        if (handleAuxiliaryAction(action)) return
         when (action) {
             is ChatUiAction.InputChanged -> mutableState.update { it.copy(input = action.text) }
             is ChatUiAction.SelectConversation -> selectConversation(action.conversationId)
             ChatUiAction.CreateConversation -> createConversation()
-            is ChatUiAction.DeleteConversation -> viewModelScope.launch {
-                chatRepository.deleteConversation(action.conversationId)
-                mutableState.update { state ->
-                    if (state.selectedConversationId == action.conversationId) {
-                        state.copy(selectedConversationId = null, messages = emptyList(), generation = null)
-                    } else {
-                        state
-                    }
-                }
-            }
+            is ChatUiAction.DeleteConversation -> deleteConversation(action.conversationId)
             is ChatUiAction.ArchiveConversation -> viewModelScope.launch {
                 chatRepository.archiveConversation(action.conversationId, action.archived)
             }
             ChatUiAction.Send -> sendMessage(mutableState.value.input)
             ChatUiAction.RetryLast -> retryLast()
             ChatUiAction.Stop -> mutableState.value.selectedConversationId?.let(controller::stop)
-            ChatUiAction.ToggleSamplingPanel ->
-                mutableState.update { it.copy(showSamplingPanel = !it.showSamplingPanel) }
-            ChatUiAction.ToggleOutputPanel ->
-                mutableState.update { it.copy(showOutputPanel = !it.showOutputPanel) }
-            ChatUiAction.ToggleToolsPanel ->
-                mutableState.update { it.copy(showToolsPanel = !it.showToolsPanel) }
             is ChatUiAction.UpdateSampling -> updateSampling(action)
             is ChatUiAction.UpdateOutputConfig -> updateOutputConfig(action)
-            is ChatUiAction.UpsertToolDefinition -> viewModelScope.launch {
-                when (val result = chatRepository.upsertToolDefinition(action.definition)) {
-                    is AppResult.Success -> mutableState.update { it.copy(configErrorMessage = null) }
-                    is AppResult.Failure -> mutableState.update {
-                        it.copy(configErrorMessage = result.error.message)
-                    }
-                }
-            }
-            is ChatUiAction.DeleteToolDefinition -> viewModelScope.launch {
-                when (val result = chatRepository.deleteToolDefinition(action.id)) {
-                    is AppResult.Success -> mutableState.update { it.copy(configErrorMessage = null) }
-                    is AppResult.Failure -> mutableState.update {
-                        it.copy(configErrorMessage = result.error.message)
-                    }
-                }
-            }
-            is ChatUiAction.SetToolEnabled -> viewModelScope.launch {
-                when (val result = chatRepository.setToolEnabled(action.id, action.enabled)) {
-                    is AppResult.Success -> mutableState.update { it.copy(configErrorMessage = null) }
-                    is AppResult.Failure -> mutableState.update {
-                        it.copy(configErrorMessage = result.error.message)
-                    }
-                }
-            }
-            is ChatUiAction.ToolResultDraftChanged -> mutableState.update {
+            is ChatUiAction.SubmitToolResult -> submitToolResult(action.toolCallId)
+            else -> Unit
+        }
+    }
+
+    /** Panel toggles + CRUD definisi tool (Fase P5); true bila aksi tertangani di sini. */
+    private fun handleAuxiliaryAction(action: ChatUiAction): Boolean = when (action) {
+        ChatUiAction.ToggleSamplingPanel -> {
+            mutableState.update { it.copy(showSamplingPanel = !it.showSamplingPanel) }
+            true
+        }
+        ChatUiAction.ToggleOutputPanel -> {
+            mutableState.update { it.copy(showOutputPanel = !it.showOutputPanel) }
+            true
+        }
+        ChatUiAction.ToggleToolsPanel -> {
+            mutableState.update { it.copy(showToolsPanel = !it.showToolsPanel) }
+            true
+        }
+        is ChatUiAction.UpsertToolDefinition ->
+            launchConfigCall { chatRepository.upsertToolDefinition(action.definition) }
+        is ChatUiAction.DeleteToolDefinition ->
+            launchConfigCall { chatRepository.deleteToolDefinition(action.id) }
+        is ChatUiAction.SetToolEnabled ->
+            launchConfigCall { chatRepository.setToolEnabled(action.id, action.enabled) }
+        is ChatUiAction.ToolResultDraftChanged -> {
+            mutableState.update {
                 it.copy(toolResultDrafts = it.toolResultDrafts + (action.toolCallId to action.text))
             }
-            is ChatUiAction.SubmitToolResult -> submitToolResult(action.toolCallId)
+            true
+        }
+        else -> false
+    }
+
+    private fun launchConfigCall(call: suspend () -> AppResult<Unit>): Boolean {
+        viewModelScope.launch {
+            when (val result = call()) {
+                is AppResult.Success -> mutableState.update { it.copy(configErrorMessage = null) }
+                is AppResult.Failure -> mutableState.update {
+                    it.copy(configErrorMessage = result.error.message)
+                }
+            }
+        }
+        return true
+    }
+
+    private fun deleteConversation(conversationId: String) {
+        viewModelScope.launch {
+            chatRepository.deleteConversation(conversationId)
+            mutableState.update { state ->
+                if (state.selectedConversationId == conversationId) {
+                    state.copy(selectedConversationId = null, messages = emptyList(), generation = null)
+                } else {
+                    state
+                }
+            }
         }
     }
 

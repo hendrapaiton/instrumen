@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package id.instrumen.features.presentation
 
 import androidx.compose.foundation.layout.Arrangement
@@ -336,6 +338,11 @@ private fun SamplingPanel(
     }
 }
 
+private const val TOOL_PANEL_NOTE =
+    "tool_choice required/function membuat server memancarkan tool_calls " +
+        "(streaming dipaksa aktif). Mode auto/none membalas sebagai chat biasa. " +
+        "Maksimal 16 tool enabled; parameters maksimal 64 KiB."
+
 private const val STRICT_EXAMPLE =
     """{"type":"object","properties":{"jawaban":{"type":"string"}},"required":["jawaban"],""" +
         """"additionalProperties":false}"""
@@ -380,7 +387,10 @@ private fun OutputPanel(
             OutlinedButton(onClick = { schemaText = STRICT_EXAMPLE }) {
                 Text("Contoh strict minimal")
             }
-            Text("Schema lebih dari 64 KiB ditolak lokal. Setiap objek wajib additionalProperties:false dan semua properti wajib di required.")
+            Text(
+                "Schema lebih dari 64 KiB ditolak lokal. Setiap objek wajib " +
+                    "additionalProperties:false dan semua properti wajib di required."
+            )
         }
         state.configErrorMessage?.let {
             Text(text = it, color = MaterialTheme.colorScheme.error)
@@ -393,6 +403,63 @@ private fun OutputPanel(
             }
             actions.onApplyOutputConfig(effective, state.toolChoice, state.useTools)
         }) { Text("Simpan output") }
+    }
+}
+
+@Composable
+private fun ToolDefinitionRow(
+    definition: ToolDefinitionItem,
+    actions: ChatActions,
+    onEdit: (ToolDefinitionItem) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = definition.name, modifier = Modifier.weight(1f))
+        Switch(
+            checked = definition.enabled,
+            onCheckedChange = { actions.onSetToolEnabled(definition.id, it) }
+        )
+        OutlinedButton(onClick = { onEdit(definition) }) { Text("Edit") }
+        OutlinedButton(onClick = { actions.onDeleteTool(definition.id) }) { Text("Hapus") }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ToolChoicePicker(
+    choice: ToolChoiceMode?,
+    enabledTools: List<ToolDefinitionItem>,
+    onChoice: (ToolChoiceMode?) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(text = "tool_choice", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = choice == ToolChoiceMode.Auto,
+                onClick = { onChoice(ToolChoiceMode.Auto) },
+                label = { Text("auto") }
+            )
+            FilterChip(
+                selected = choice == ToolChoiceMode.None,
+                onClick = { onChoice(ToolChoiceMode.None) },
+                label = { Text("none") }
+            )
+            FilterChip(
+                selected = choice == ToolChoiceMode.Required,
+                onClick = { onChoice(ToolChoiceMode.Required) },
+                label = { Text("required") }
+            )
+        }
+        enabledTools.forEach { definition ->
+            FilterChip(
+                selected = choice == ToolChoiceMode.Function(definition.name),
+                onClick = { onChoice(ToolChoiceMode.Function(definition.name)) },
+                label = { Text("Function: ${definition.name}") }
+            )
+        }
     }
 }
 
@@ -413,30 +480,14 @@ private fun ToolsPanel(
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(text = "Tools", style = MaterialTheme.typography.titleSmall)
-        Text(
-            "tool_choice required/function membuat server memancarkan tool_calls " +
-                "(streaming dipaksa aktif). Mode auto/none membalas sebagai chat biasa. " +
-                "Maksimal 16 tool enabled; parameters maksimal 64 KiB."
-        )
+        Text(TOOL_PANEL_NOTE)
         state.toolDefinitions.forEach { definition ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(text = definition.name, modifier = Modifier.weight(1f))
-                Switch(
-                    checked = definition.enabled,
-                    onCheckedChange = { actions.onSetToolEnabled(definition.id, it) }
-                )
-                OutlinedButton(onClick = {
-                    editingId = definition.id
-                    nameText = definition.name
-                    descriptionText = definition.description
-                    parametersText = definition.parametersJson
-                    strictOn = definition.strict == true
-                }) { Text("Edit") }
-                OutlinedButton(onClick = { actions.onDeleteTool(definition.id) }) { Text("Hapus") }
+            ToolDefinitionRow(definition, actions) { selected ->
+                editingId = selected.id
+                nameText = selected.name
+                descriptionText = selected.description
+                parametersText = selected.parametersJson
+                strictOn = selected.strict == true
             }
         }
         SamplingField("Nama tool", nameText) { nameText = it }
@@ -462,31 +513,7 @@ private fun ToolsPanel(
             descriptionText = ""
             parametersText = STRICT_EXAMPLE
         }) { Text("Simpan tool") }
-        Text(text = "tool_choice", style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = choice == ToolChoiceMode.Auto,
-                onClick = { choice = ToolChoiceMode.Auto },
-                label = { Text("auto") }
-            )
-            FilterChip(
-                selected = choice == ToolChoiceMode.None,
-                onClick = { choice = ToolChoiceMode.None },
-                label = { Text("none") }
-            )
-            FilterChip(
-                selected = choice == ToolChoiceMode.Required,
-                onClick = { choice = ToolChoiceMode.Required },
-                label = { Text("required") }
-            )
-        }
-        enabledTools.forEach { definition ->
-            FilterChip(
-                selected = choice == ToolChoiceMode.Function(definition.name),
-                onClick = { choice = ToolChoiceMode.Function(definition.name) },
-                label = { Text("Function: ${definition.name}") }
-            )
-        }
+        ToolChoicePicker(choice, enabledTools) { choice = it }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Gunakan tool pada percakapan ini")
             Switch(checked = useToolsOn, onCheckedChange = { useToolsOn = it })
@@ -542,36 +569,39 @@ private fun ToolCallCard(
     }
 }
 
+/** State pemindaian string JSON untuk pretty-printer mini di bawah. */
+private class JsonScanState {
+    var inString: Boolean = false
+    var escaped: Boolean = false
+
+    fun appendStringChar(out: StringBuilder, char: Char) {
+        out.append(char)
+        when {
+            escaped -> escaped = false
+            char == '\\' -> escaped = true
+            char == '"' -> inString = false
+            else -> Unit
+        }
+    }
+}
+
 /** Pretty-printer JSON mini untuk tampilan; teks tidak seimbang dikembalikan apa adanya. */
 private fun prettyJsonOrRaw(raw: String): String {
     val out = StringBuilder()
+    val scan = JsonScanState()
     var depth = 0
-    var inString = false
-    var escaped = false
     for (char in raw) {
         when {
-            escaped -> {
-                out.append(char)
-                escaped = false
-            }
-            char == '\\' && inString -> {
-                out.append(char)
-                escaped = true
-            }
+            scan.escaped -> scan.appendStringChar(out, char)
+            scan.inString -> scan.appendStringChar(out, char)
             char == '"' -> {
-                inString = !inString
+                scan.inString = true
                 out.append(char)
             }
-            inString -> out.append(char)
-            char == '{' || char == '[' -> {
-                out.append(char)
-                depth++
-                out.append('\n').append("  ".repeat(depth))
-            }
-            char == '}' || char == ']' -> {
-                depth--
+            isOpenBracket(char) -> depth = appendOpenBracket(out, char, depth)
+            isCloseBracket(char) -> {
+                depth = appendCloseBracket(out, char, depth)
                 if (depth < 0) return raw
-                out.append('\n').append("  ".repeat(depth)).append(char)
             }
             char == ',' -> out.append(",\n").append("  ".repeat(depth))
             char == ':' -> out.append(": ")
@@ -579,5 +609,24 @@ private fun prettyJsonOrRaw(raw: String): String {
             else -> out.append(char)
         }
     }
-    return if (depth == 0 && !inString) out.toString() else raw
+    return if (depth == 0 && !scan.inString) out.toString() else raw
+}
+
+private fun isOpenBracket(char: Char): Boolean = char == '{' || char == '['
+
+private fun isCloseBracket(char: Char): Boolean = char == '}' || char == ']'
+
+private fun appendOpenBracket(out: StringBuilder, char: Char, depth: Int): Int {
+    out.append(char)
+    val nextDepth = depth + 1
+    out.append('\n').append("  ".repeat(nextDepth))
+    return nextDepth
+}
+
+private fun appendCloseBracket(out: StringBuilder, char: Char, depth: Int): Int {
+    val nextDepth = depth - 1
+    if (nextDepth >= 0) {
+        out.append('\n').append("  ".repeat(nextDepth)).append(char)
+    }
+    return nextDepth
 }
