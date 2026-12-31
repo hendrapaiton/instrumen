@@ -32,6 +32,8 @@ import id.instrumen.features.domain.GenerationPhase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -46,6 +48,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 private class FixedClock(var now: Long = 1_000_000L) : Clock {
@@ -118,7 +121,8 @@ class GenerationCoordinatorInstrumentedTest {
         stream: Boolean = true,
         temperature: Float = 1.0f,
         stopJson: String = "[]",
-        toolMode: Boolean = false
+        toolMode: Boolean = false,
+        responseFormatJson: String? = null
     ): Pair<ServerProfileEntity, ConversationEntity> {
         val profile = ServerProfileEntity(
             id = "prof-1",
@@ -141,6 +145,7 @@ class GenerationCoordinatorInstrumentedTest {
             stopJson = stopJson,
             useTools = toolMode,
             toolChoice = if (toolMode) "required" else null,
+            responseFormatJson = responseFormatJson,
             createdAt = 1000L,
             updatedAt = 1000L
         )
@@ -503,5 +508,50 @@ class GenerationCoordinatorInstrumentedTest {
             1,
             db.messageDao().getByConversation("conv-1").count { it.role == MessageRole.TOOL }
         )
+    }
+
+    @Test
+    fun submitToolResultConcurrentDoubleTapProducesSingleToolMessage() = runBlocking {
+        seed(toolMode = true)
+        server.enqueue(sse(toolSse(listOf("""{\"city\":""", """\"Jakarta\"}"""))))
+        coordinator.send("conv-1", "prof-1", "cuaca Jakarta?")
+        val firstAssistant = awaitLastAssistant { it.status == MessageStatus.COMPLETE }!!
+        val call = db.toolCallDao().observeByMessage(firstAssistant.id).first().single()
+        server.enqueue(
+            sse(
+                """data: {"id":"chatcmpl-4","object":"chat.completion.chunk","created":1,"model":"pinned","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}""" +
+                    "\n\n" +
+                    "data: [DONE]\n\n"
+            )
+        )
+        val barrier = CountDownLatch(1)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val first = scope.async {
+            barrier.await()
+            coordinator.submitToolResult("conv-1", "prof-1", call.id, """{"temp":30}""")
+        }
+        val second = scope.async {
+            barrier.await()
+            coordinator.submitToolResult("conv-1", "prof-1", call.id, """{"temp":30}""")
+        }
+        barrier.countDown()
+        val results = awaitAll(first, second)
+        awaitLastAssistant { it.content == "ok" && it.status == MessageStatus.COMPLETE }
+        assertEquals(results.toString(), 1, results.count { it is AppResult.Success })
+        assertEquals(
+            1,
+            db.messageDao().getByConversation("conv-1").count { it.role == MessageRole.TOOL }
+        )
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun corruptStoredResponseFormatRejectedLocallyWithoutRequest() = runBlocking {
+        seed(responseFormatJson = "bukan-json{{{")
+        val sent = coordinator.send("conv-1", "prof-1", "halo")
+        assertTrue(sent.toString(), sent is AppResult.Failure)
+        assertEquals("response_format", (sent as AppResult.Failure).error.param)
+        assertEquals(0, server.requestCount)
+        assertTrue(db.messageDao().getByConversation("conv-1").isEmpty())
     }
 }

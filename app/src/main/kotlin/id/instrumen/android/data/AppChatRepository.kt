@@ -10,6 +10,7 @@ import id.instrumen.core.model.AppError
 import id.instrumen.core.model.AppResult
 import id.instrumen.core.network.OrkestraJson
 import id.instrumen.core.network.StrictJsonSchemaValidator
+import id.instrumen.core.network.dto.ResponseFormatDto
 import id.instrumen.features.domain.ChatMessageItem
 import id.instrumen.features.domain.ChatRepository
 import id.instrumen.features.domain.ChatRequestValidator
@@ -256,6 +257,18 @@ class AppChatRepository(
         parametersJson = parametersJson, strict = strict, enabled = enabled
     )
 
+    /** Decode persis `response_format_json` memakai serializer (choke-point tunggal di lapisan data). */
+    private fun decodeOutputMode(json: String?): OutputMode {
+        val dto = json?.let {
+            runCatching { OrkestraJson.decodeFromString<ResponseFormatDto>(it) }.getOrNull()
+        }
+        return when (dto) {
+            is ResponseFormatDto.JsonSchema -> OutputMode.JsonSchema(name = dto.name, schemaJson = dto.schemaJson)
+            ResponseFormatDto.JsonObjectType -> OutputMode.JsonObject
+            else -> outputModeFromResponseFormatJson(json)
+        }
+    }
+
     private fun ConversationEntity.toItem(): ConversationItem = ConversationItem(
         id = id,
         profileId = profileId,
@@ -273,7 +286,7 @@ class AppChatRepository(
         ),
         stream = stream,
         includeUsage = includeUsage,
-        outputMode = outputModeFromResponseFormatJson(responseFormatJson),
+        outputMode = decodeOutputMode(responseFormatJson),
         toolChoice = toolChoiceFromColumn(toolChoice),
         useTools = useTools,
         createdAt = createdAt,

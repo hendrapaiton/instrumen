@@ -83,6 +83,8 @@ private data class PreparedRequest(
     val toolDefinitionIds: Map<String, String> = emptyMap()
 )
 
+private class ToolSubmitConflictException : Exception("tool call sudah diklaim submit lain")
+
 private data class ToolSubmission(
     val toolCall: ToolCallEntity,
     val profile: ServerProfileEntity,
@@ -92,7 +94,8 @@ private data class ToolSubmission(
 private data class ResolvedOutput(
     val mode: OutputMode,
     val responseFormat: ResponseFormatDto?,
-    val toolChoice: ToolChoiceMode?
+    val toolChoice: ToolChoiceMode?,
+    val decodeFailed: Boolean = false
 )
 
 private data class FinalizeParams(
@@ -229,30 +232,51 @@ class GenerationCoordinator(
     ): AppResult<Unit> {
         val conversationId = submission.conversation.id
         val now = deps.clock.nowMillis()
-        deps.database.withTransaction {
-            deps.database.messageDao().insert(
-                MessageEntity(
-                    id = UUID.randomUUID().toString(),
-                    conversationId = conversationId,
-                    sequence = deps.database.messageDao().nextSequence(conversationId),
-                    role = MessageRole.TOOL,
-                    content = resultJson,
-                    toolCallId = toolCallId,
-                    status = MessageStatus.COMPLETE,
-                    createdAt = now,
-                    updatedAt = now,
-                    completedAt = now
+        // Klaim atomik di dalam transaksi yang sama dengan insert: dua submit
+        // konkuren (double-tap) tidak dapat sama-sama lolos — yang kalah membaca
+        // ulang status EXECUTED dan transaksinya di-rollback.
+        var conflictMessage: String? = null
+        val claimed = try {
+            deps.database.withTransaction {
+                val current = deps.database.toolCallDao().getById(toolCallId)
+                if (current == null ||
+                    (current.status != ToolCallStatus.RECEIVED && current.status != ToolCallStatus.APPROVED)
+                ) {
+                    throw ToolSubmitConflictException()
+                }
+                deps.database.messageDao().insert(
+                    MessageEntity(
+                        id = UUID.randomUUID().toString(),
+                        conversationId = conversationId,
+                        sequence = deps.database.messageDao().nextSequence(conversationId),
+                        role = MessageRole.TOOL,
+                        content = resultJson,
+                        toolCallId = toolCallId,
+                        status = MessageStatus.COMPLETE,
+                        createdAt = now,
+                        updatedAt = now,
+                        completedAt = now
+                    )
                 )
-            )
-            deps.database.toolCallDao().setResult(toolCallId, resultJson, ToolCallStatus.EXECUTED, now)
-            deps.database.conversationDao().touch(conversationId, now)
+                deps.database.toolCallDao().setResult(toolCallId, resultJson, ToolCallStatus.EXECUTED, now)
+                deps.database.conversationDao().touch(conversationId, now)
+            }
+            true
+        } catch (conflict: ToolSubmitConflictException) {
+            conflictMessage = conflict.message
+            false
         }
         // Generasi lanjutan adalah request baru yang disengaja pengguna (bukan retry).
         // Pesan tool di atas tetap tersimpan walau validasi berikut gagal; tool call
         // yang sudah EXECUTED tidak dapat dikirim ulang.
-        return when (val validated = validateAndBuild(submission.profile, submission.conversation, userText = null)) {
-            is AppResult.Failure -> validated
-            is AppResult.Success -> startGeneration(validated.value, openerText = null)
+        return when {
+            !claimed -> invalidParam("Tool call sudah dikirim (${conflictMessage.orEmpty()})", "tool_result")
+            else -> when (
+                val validated = validateAndBuild(submission.profile, submission.conversation, userText = null)
+            ) {
+                is AppResult.Failure -> validated
+                is AppResult.Success -> startGeneration(validated.value, openerText = null)
+            }
         }
     }
 
@@ -318,6 +342,7 @@ class GenerationCoordinator(
             samplingCheck is AppResult.Failure -> samplingCheck
             promptCheck is AppResult.Failure -> promptCheck
             outputCheck is AppResult.Failure -> outputCheck
+            output.decodeFailed -> invalidParam("response_format tersimpan tidak valid", "response_format")
             schemaCheck != null -> schemaCheck
             bodyCheck is AppResult.Failure -> bodyCheck
             else -> AppResult.Success(
@@ -340,7 +365,8 @@ class GenerationCoordinator(
 
     /** Mode output + tool choice ter-resolve dari kolom percakapan (D-P5-4: validasi ulang). */
     private fun resolveOutputConfig(conversation: ConversationEntity): ResolvedOutput {
-        val responseFormat = conversation.responseFormatJson?.let { json ->
+        val rawJson = conversation.responseFormatJson
+        val responseFormat = rawJson?.let { json ->
             runCatching { OrkestraJson.decodeFromString<ResponseFormatDto>(json) }.getOrNull()
         }
         val mode = when (responseFormat) {
@@ -352,7 +378,8 @@ class GenerationCoordinator(
         return ResolvedOutput(
             mode = mode,
             responseFormat = responseFormat,
-            toolChoice = toolChoiceFromColumn(conversation.toolChoice)
+            toolChoice = toolChoiceFromColumn(conversation.toolChoice),
+            decodeFailed = !rawJson.isNullOrBlank() && responseFormat == null
         )
     }
 
