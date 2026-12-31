@@ -109,6 +109,13 @@ private class FakeChatRepository : ChatRepository {
         useTools: Boolean
     ): AppResult<Unit> {
         outputConfigUpdates++
+        conversations.value = conversations.value.map { item ->
+            if (item.id == id) {
+                item.copy(outputMode = outputMode, toolChoice = toolChoice, useTools = useTools)
+            } else {
+                item
+            }
+        }
         return AppResult.Success(Unit)
     }
     val toolDefinitions = MutableStateFlow<List<ToolDefinitionItem>>(emptyList())
@@ -116,8 +123,8 @@ private class FakeChatRepository : ChatRepository {
     override suspend fun upsertToolDefinition(definition: ToolDefinitionItem): AppResult<Unit> =
         AppResult.Success(Unit)
     override suspend fun deleteToolDefinition(id: String): AppResult<Unit> = AppResult.Success(Unit)
-    override suspend fun setToolEnabled(id: String, enabled: Boolean): AppResult<Unit> =
-        AppResult.Success(Unit)
+    var setEnabledResult: AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun setToolEnabled(id: String, enabled: Boolean): AppResult<Unit> = setEnabledResult
 }
 
 private class FakeController : GenerationController {
@@ -292,5 +299,75 @@ class ChatViewModelTest {
         viewModel.onAction(ChatUiAction.RetryLast)
         advanceUntilIdle()
         assertEquals(listOf("pertanyaan"), controller.sentTexts)
+    }
+
+    @Test
+    fun updateOutputConfigBlankSchemaNameSetsConfigErrorWithoutRepositoryCall() = runTest(dispatcher) {
+        val conversations = FakeChatRepository()
+        val viewModel = viewModel(FakeChatProfileStore(), conversations, FakeController())
+        advanceUntilIdle()
+        viewModel.onAction(
+            ChatUiAction.UpdateOutputConfig(
+                outputMode = OutputMode.JsonSchema(name = " ", schemaJson = "{}"),
+                toolChoice = null,
+                useTools = false
+            )
+        )
+        advanceUntilIdle()
+        assertEquals(0, conversations.outputConfigUpdates)
+        assertTrue(
+            viewModel.uiState.value.configErrorMessage.toString(),
+            viewModel.uiState.value.configErrorMessage != null
+        )
+    }
+
+    @Test
+    fun updateOutputConfigValidDelegatesAndUpdatesState() = runTest(dispatcher) {
+        val conversations = FakeChatRepository()
+        val viewModel = viewModel(FakeChatProfileStore(), conversations, FakeController())
+        advanceUntilIdle()
+        viewModel.onAction(
+            ChatUiAction.UpdateOutputConfig(
+                outputMode = OutputMode.JsonObject,
+                toolChoice = ToolChoiceMode.Auto,
+                useTools = false
+            )
+        )
+        advanceUntilIdle()
+        assertEquals(1, conversations.outputConfigUpdates)
+        assertEquals(OutputMode.JsonObject, viewModel.uiState.value.outputMode)
+        assertEquals(ToolChoiceMode.Auto, viewModel.uiState.value.toolChoice)
+        assertNull(viewModel.uiState.value.configErrorMessage)
+    }
+
+    @Test
+    fun submitToolResultForwardsDraftToController() = runTest(dispatcher) {
+        val controller = FakeController()
+        val viewModel = viewModel(FakeChatProfileStore(), FakeChatRepository(), controller)
+        advanceUntilIdle()
+        viewModel.onAction(ChatUiAction.ToolResultDraftChanged("call_1", """{"temp":30}"""))
+        viewModel.onAction(ChatUiAction.SubmitToolResult("call_1"))
+        advanceUntilIdle()
+        assertEquals(
+            listOf(Triple("call_1", """{"temp":30}""", "conv-1")),
+            controller.submittedResults
+        )
+    }
+
+    @Test
+    fun setToolEnabledFailureSurfacesConfigError() = runTest(dispatcher) {
+        val conversations = FakeChatRepository().apply {
+            setEnabledResult = AppResult.Failure(
+                AppError(
+                    kind = AppError.Kind.VALIDATION, message = "Tool yang diaktifkan maksimal 16",
+                    param = "tools", errorCode = "invalid_value"
+                )
+            )
+        }
+        val viewModel = viewModel(FakeChatProfileStore(), conversations, FakeController())
+        advanceUntilIdle()
+        viewModel.onAction(ChatUiAction.SetToolEnabled("tool-17", true))
+        advanceUntilIdle()
+        assertEquals("Tool yang diaktifkan maksimal 16", viewModel.uiState.value.configErrorMessage)
     }
 }
