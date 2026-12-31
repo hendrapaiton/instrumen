@@ -95,6 +95,16 @@ interface ChatRepository {
         stream: Boolean,
         includeUsage: Boolean
     ): AppResult<Unit>
+    suspend fun updateOutputConfig(
+        id: String,
+        outputMode: OutputMode,
+        toolChoice: ToolChoiceMode?,
+        useTools: Boolean
+    ): AppResult<Unit>
+    fun observeToolDefinitions(): Flow<List<ToolDefinitionItem>>
+    suspend fun upsertToolDefinition(definition: ToolDefinitionItem): AppResult<Unit>
+    suspend fun deleteToolDefinition(id: String): AppResult<Unit>
+    suspend fun setToolEnabled(id: String, enabled: Boolean): AppResult<Unit>
 }
 
 /**
@@ -111,6 +121,14 @@ interface GenerationController {
     ): AppResult<Unit>
     fun stop(conversationId: String)
     fun recoverInterrupted()
+
+    /** Kirim hasil tool call yang disetujui pengguna sebagai pesan `role=tool` (Fase P5). */
+    suspend fun submitToolResult(
+        conversationId: String,
+        profileId: String,
+        toolCallId: String,
+        resultJson: String
+    ): AppResult<Unit>
 }
 
 /** Validasi lokal murni sebelum request apa pun dikirim (`02` §5.3). */

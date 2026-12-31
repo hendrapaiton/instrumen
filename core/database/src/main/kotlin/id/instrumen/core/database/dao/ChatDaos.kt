@@ -100,6 +100,9 @@ interface MessageDao {
 @Dao
 interface ToolCallDao {
 
+    @Query("SELECT * FROM tool_calls WHERE id = :id")
+    suspend fun getById(id: String): ToolCallEntity?
+
     @Query("SELECT * FROM tool_calls WHERE message_id = :messageId ORDER BY created_at ASC")
     fun observeByMessage(messageId: String): Flow<List<ToolCallEntity>>
 
@@ -148,8 +151,17 @@ interface ToolDefinitionDao {
     @Query("SELECT * FROM tool_definitions ORDER BY name ASC")
     fun observeAll(): Flow<List<ToolDefinitionEntity>>
 
+    @Query("SELECT * FROM tool_definitions ORDER BY name ASC")
+    suspend fun getAll(): List<ToolDefinitionEntity>
+
     @Query("SELECT COUNT(*) FROM tool_definitions WHERE enabled = 1")
     suspend fun countEnabled(): Int
+
+    @Query("SELECT * FROM tool_definitions WHERE enabled = 1 ORDER BY name ASC")
+    suspend fun getEnabled(): List<ToolDefinitionEntity>
+
+    @Query("SELECT * FROM tool_definitions WHERE id = :id")
+    suspend fun getById(id: String): ToolDefinitionEntity?
 
     @Upsert
     suspend fun upsert(definition: ToolDefinitionEntity)

@@ -15,7 +15,10 @@ import id.instrumen.features.domain.GenerationPhase
 import id.instrumen.features.domain.GenerationSnapshot
 import id.instrumen.features.domain.ProfileItem
 import id.instrumen.features.domain.ProfileStore
+import id.instrumen.features.domain.OutputMode
 import id.instrumen.features.domain.SamplingParams
+import id.instrumen.features.domain.ToolChoiceMode
+import id.instrumen.features.domain.ToolDefinitionItem
 import id.instrumen.features.presentation.ChatUiAction
 import id.instrumen.features.presentation.ChatViewModel
 import kotlinx.coroutines.Dispatchers
@@ -98,6 +101,23 @@ private class FakeChatRepository : ChatRepository {
         samplingUpdates++
         return AppResult.Success(Unit)
     }
+    var outputConfigUpdates = 0
+    override suspend fun updateOutputConfig(
+        id: String,
+        outputMode: OutputMode,
+        toolChoice: ToolChoiceMode?,
+        useTools: Boolean
+    ): AppResult<Unit> {
+        outputConfigUpdates++
+        return AppResult.Success(Unit)
+    }
+    val toolDefinitions = MutableStateFlow<List<ToolDefinitionItem>>(emptyList())
+    override fun observeToolDefinitions(): Flow<List<ToolDefinitionItem>> = toolDefinitions
+    override suspend fun upsertToolDefinition(definition: ToolDefinitionItem): AppResult<Unit> =
+        AppResult.Success(Unit)
+    override suspend fun deleteToolDefinition(id: String): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun setToolEnabled(id: String, enabled: Boolean): AppResult<Unit> =
+        AppResult.Success(Unit)
 }
 
 private class FakeController : GenerationController {
@@ -124,6 +144,17 @@ private class FakeController : GenerationController {
 
     override fun recoverInterrupted() {
         recovered = true
+    }
+
+    val submittedResults = mutableListOf<Triple<String, String, String>>()
+    override suspend fun submitToolResult(
+        conversationId: String,
+        profileId: String,
+        toolCallId: String,
+        resultJson: String
+    ): AppResult<Unit> {
+        submittedResults += Triple(toolCallId, resultJson, conversationId)
+        return AppResult.Success(Unit)
     }
 }
 

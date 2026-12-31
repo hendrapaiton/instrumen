@@ -3,16 +3,25 @@ package id.instrumen.android.data
 import id.instrumen.core.common.Clock
 import id.instrumen.core.database.dao.ConversationDao
 import id.instrumen.core.database.dao.MessageDao
+import id.instrumen.core.database.dao.ToolDefinitionDao
 import id.instrumen.core.database.entity.ConversationEntity
+import id.instrumen.core.database.entity.ToolDefinitionEntity
 import id.instrumen.core.model.AppError
 import id.instrumen.core.model.AppResult
 import id.instrumen.core.network.OrkestraJson
+import id.instrumen.core.network.StrictJsonSchemaValidator
 import id.instrumen.features.domain.ChatMessageItem
 import id.instrumen.features.domain.ChatRepository
 import id.instrumen.features.domain.ChatRequestValidator
 import id.instrumen.features.domain.ConversationItem
+import id.instrumen.features.domain.OutputMode
 import id.instrumen.features.domain.SamplingParams
 import id.instrumen.features.domain.ToolCallItem
+import id.instrumen.features.domain.ToolChoiceMode
+import id.instrumen.features.domain.ToolDefinitionItem
+import id.instrumen.features.domain.outputModeFromResponseFormatJson
+import id.instrumen.features.domain.toResponseFormatJson
+import id.instrumen.features.domain.toolChoiceFromColumn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
@@ -20,11 +29,15 @@ import java.util.UUID
 
 private const val MAX_TITLE_LENGTH = 60
 
+/** Batas server untuk `tools[].parameters` yang terserialisasi (`01` §6.5). */
+private const val MAX_PARAMETERS_BYTES = 65_536
+
 /** Repository percakapan/pesan berbasis Room (`02` §4). */
 class AppChatRepository(
     private val conversationDao: ConversationDao,
     private val messageDao: MessageDao,
-    private val clock: Clock
+    private val clock: Clock,
+    private val toolDefinitionDao: ToolDefinitionDao
 ) : ChatRepository {
 
     override fun observeConversations(profileId: String?): Flow<List<ConversationItem>> =
@@ -44,7 +57,10 @@ class AppChatRepository(
                     usagePartial = relation.message.usagePartial,
                     errorMessage = relation.message.errorMessage,
                     toolCalls = relation.toolCalls.map { call ->
-                        ToolCallItem(call.id, call.toolName, call.argumentsJson, call.status)
+                        ToolCallItem(
+                            call.id, call.toolName, call.argumentsJson, call.status,
+                            resultJson = call.resultJson, errorMessage = call.errorMessage
+                        )
                     }
                 )
             }
@@ -118,6 +134,103 @@ class AppChatRepository(
         }
     }
 
+    override suspend fun updateOutputConfig(
+        id: String,
+        outputMode: OutputMode,
+        toolChoice: ToolChoiceMode?,
+        useTools: Boolean
+    ): AppResult<Unit> {
+        val existing = conversationDao.getById(id) ?: return notFound()
+        val enabledTools = toolDefinitionDao.getEnabled().map { it.toItem() }
+        val structural = ChatRequestValidator.validateOutputConfig(outputMode, toolChoice, enabledTools)
+        if (structural is AppResult.Failure) return structural
+        if (outputMode is OutputMode.JsonSchema) {
+            val schemaCheck = strictSchemaFailure(outputMode.schemaJson, "response_format")
+            if (schemaCheck != null) return schemaCheck
+        }
+        conversationDao.upsert(
+            existing.copy(
+                responseFormatJson = outputMode.toResponseFormatJson(),
+                toolChoice = toolChoice?.toColumn(),
+                useTools = useTools,
+                updatedAt = clock.nowMillis()
+            )
+        )
+        return AppResult.Success(Unit)
+    }
+
+    override fun observeToolDefinitions(): Flow<List<ToolDefinitionItem>> =
+        toolDefinitionDao.observeAll().map { list -> list.map { it.toItem() } }
+
+    override suspend fun upsertToolDefinition(definition: ToolDefinitionItem): AppResult<Unit> {
+        if (definition.name.isBlank()) return invalidTool("Nama tool tidak boleh kosong")
+        if (definition.parametersJson.toByteArray(Charsets.UTF_8).size > MAX_PARAMETERS_BYTES) {
+            return invalidTool("Parameter tool melebihi batas 64 KiB")
+        }
+        val schemaCheck = strictSchemaFailure(definition.parametersJson, "tools")
+        if (schemaCheck != null) return schemaCheck
+        val duplicate = toolDefinitionDao.getAll()
+            .firstOrNull { it.name == definition.name.trim() && it.id != definition.id }
+        if (duplicate != null) return invalidTool("Nama tool sudah ada")
+        val now = clock.nowMillis()
+        toolDefinitionDao.upsert(
+            ToolDefinitionEntity(
+                id = definition.id.ifBlank { UUID.randomUUID().toString() },
+                name = definition.name.trim(),
+                description = definition.description,
+                parametersJson = definition.parametersJson,
+                strict = definition.strict,
+                enabled = definition.enabled,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        return AppResult.Success(Unit)
+    }
+
+    override suspend fun deleteToolDefinition(id: String): AppResult<Unit> {
+        val existing = toolDefinitionDao.getById(id) ?: return notFound()
+        toolDefinitionDao.delete(existing)
+        return AppResult.Success(Unit)
+    }
+
+    override suspend fun setToolEnabled(id: String, enabled: Boolean): AppResult<Unit> {
+        val existing = toolDefinitionDao.getById(id) ?: return notFound()
+        if (enabled && !existing.enabled &&
+            toolDefinitionDao.countEnabled() >= ChatRequestValidator.MAX_ENABLED_TOOLS
+        ) {
+            return invalidTool("Tool yang diaktifkan maksimal 16")
+        }
+        toolDefinitionDao.upsert(existing.copy(enabled = enabled, updatedAt = clock.nowMillis()))
+        return AppResult.Success(Unit)
+    }
+
+    private fun strictSchemaFailure(schemaJson: String, param: String): AppResult.Failure? {
+        val element = runCatching { OrkestraJson.parseToJsonElement(schemaJson) }.getOrNull()
+            ?: return AppResult.Failure(
+                AppError(
+                    kind = AppError.Kind.VALIDATION,
+                    message = "JSON skema tidak valid",
+                    param = param,
+                    errorCode = "invalid_value"
+                )
+            )
+        val violations = StrictJsonSchemaValidator.validate(element)
+        val first = violations.firstOrNull() ?: return null
+        return AppResult.Failure(
+            AppError(kind = AppError.Kind.VALIDATION, message = first, param = param, errorCode = "invalid_value")
+        )
+    }
+
+    private fun invalidTool(message: String): AppResult.Failure = AppResult.Failure(
+        AppError(kind = AppError.Kind.VALIDATION, message = message, param = "tools", errorCode = "invalid_value")
+    )
+
+    private fun ToolDefinitionEntity.toItem(): ToolDefinitionItem = ToolDefinitionItem(
+        id = id, name = name, description = description,
+        parametersJson = parametersJson, strict = strict, enabled = enabled
+    )
+
     private fun ConversationEntity.toItem(): ConversationItem = ConversationItem(
         id = id,
         profileId = profileId,
@@ -135,6 +248,9 @@ class AppChatRepository(
         ),
         stream = stream,
         includeUsage = includeUsage,
+        outputMode = outputModeFromResponseFormatJson(responseFormatJson),
+        toolChoice = toolChoiceFromColumn(toolChoice),
+        useTools = useTools,
         createdAt = createdAt,
         updatedAt = updatedAt,
         archivedAt = archivedAt
