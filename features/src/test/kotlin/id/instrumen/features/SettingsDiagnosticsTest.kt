@@ -46,6 +46,19 @@ private class FakePlaygroundRepository(var metricsResult: AppResult<List<MetricL
         fetchCount++
         return metricsResult
     }
+
+    override fun observeCompletionRuns(): Flow<List<id.instrumen.features.domain.CompletionRunItem>> =
+        kotlinx.coroutines.flow.flowOf(emptyList())
+
+    override suspend fun createCompletion(
+        params: id.instrumen.features.domain.CompletionParams
+    ): AppResult<id.instrumen.features.domain.CompletionRunItem> =
+        AppResult.Failure(AppError(kind = AppError.Kind.VALIDATION, message = "stub"))
+
+    override fun streamCompletion(
+        params: id.instrumen.features.domain.CompletionParams
+    ): Flow<AppResult<id.instrumen.features.domain.CompletionProgress>> =
+        kotlinx.coroutines.flow.emptyFlow()
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

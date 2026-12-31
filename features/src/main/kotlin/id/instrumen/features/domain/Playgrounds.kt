@@ -1,6 +1,9 @@
 package id.instrumen.features.domain
 
 import id.instrumen.core.model.AppResult
+import id.instrumen.core.model.CompletionRunStatus
+import id.instrumen.core.model.LocalFinishReason
+import kotlinx.coroutines.flow.Flow
 
 /** Satu baris metrik Prometheus hasil parse (`01` §6.3). */
 data class MetricLine(
@@ -56,4 +59,40 @@ interface PlaygroundRepository {
 
     /** Muat `/metrics` dari profil aktif dan parse seperlunya (hanya developer mode). */
     suspend fun fetchMetrics(): AppResult<List<MetricLine>>
+
+    // --- Completions legacy (7a) ---
+
+    fun observeCompletionRuns(): Flow<List<CompletionRunItem>>
+
+    suspend fun createCompletion(params: CompletionParams): AppResult<CompletionRunItem>
+
+    /** Emisi terakhir selalu `finished=true` pada sukses; kegagalan jaringan/stream menjadi Failure. */
+    fun streamCompletion(params: CompletionParams): Flow<AppResult<CompletionProgress>>
 }
+
+/** Parameter satu run completions legacy (`01` §6.6). */
+data class CompletionParams(
+    val promptLines: List<String>,
+    val sampling: SamplingParams,
+    val stream: Boolean,
+    val saveHistory: Boolean,
+    val echo: Boolean = false
+)
+
+/** Item riwayat completions untuk UI (`02` §3.12). */
+data class CompletionRunItem(
+    val id: String,
+    val promptText: String,
+    val outputText: String,
+    val finishReason: LocalFinishReason?,
+    val status: CompletionRunStatus,
+    val promptTokens: Int?,
+    val completionTokens: Int?,
+    val createdAt: Long
+)
+
+/** Kemajuan stream completions (teks kumulatif; usage tidak pernah ada di streaming). */
+data class CompletionProgress(
+    val text: String,
+    val finished: Boolean
+)

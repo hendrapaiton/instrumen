@@ -139,6 +139,7 @@ object ChatRequestValidator {
 
     /** Batas lokal klien untuk skema `response_format` (kebijakan lebih ketat dari server). */
     const val MAX_SCHEMA_BYTES = 64 * 1024
+    const val MAX_PROMPT_LINES = 256
     const val MAX_ENABLED_TOOLS = 16
     const val MAX_STOP_COUNT = 16
     const val MAX_STOP_BYTES = 256
@@ -210,6 +211,24 @@ object ChatRequestValidator {
                 invalid("tool_choice", "Fungsi tool_choice tidak ditemukan pada tool yang diaktifkan")
             toolChoice?.isToolMode == true && enabledTools.isEmpty() ->
                 invalid("tool_choice", "Mode tool membutuhkan minimal satu tool enabled")
+            else -> null
+        }
+        return failure ?: AppResult.Success(Unit)
+    }
+
+    /**
+     * Validasi lokal completions legacy (`01` §6.6): `echo=true` ditolak sebelum
+     * request apa pun karena server selalu menjawab `400 param=echo`.
+     */
+    fun validateCompletionParams(params: CompletionParams): AppResult<Unit> {
+        val samplingFailure = validateSampling(params.sampling)
+        val failure = when {
+            params.echo -> invalid("echo", "Echo tidak didukung server orkestra")
+            params.promptLines.isEmpty() || params.promptLines.all { it.isBlank() } ->
+                invalid("prompt", "Prompt tidak boleh kosong")
+            params.promptLines.size > MAX_PROMPT_LINES ->
+                invalid("prompt", "Prompt maksimal $MAX_PROMPT_LINES baris")
+            samplingFailure is AppResult.Failure -> samplingFailure
             else -> null
         }
         return failure ?: AppResult.Success(Unit)
