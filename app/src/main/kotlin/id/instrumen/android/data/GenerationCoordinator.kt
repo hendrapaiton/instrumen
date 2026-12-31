@@ -7,6 +7,7 @@ import id.instrumen.core.database.entity.ConversationEntity
 import id.instrumen.core.database.entity.MessageEntity
 import id.instrumen.core.database.entity.ServerProfileEntity
 import id.instrumen.core.database.entity.ToolCallEntity
+import id.instrumen.core.database.entity.ToolDefinitionEntity
 import id.instrumen.core.database.entity.UsageEventEntity
 import id.instrumen.core.database.repository.FinalizeMessageParams
 import id.instrumen.core.database.repository.MessageFinalizer
@@ -23,18 +24,27 @@ import id.instrumen.core.network.ApiClientFactory
 import id.instrumen.core.network.ApiClientSet
 import id.instrumen.core.network.AuthTokenProvider
 import id.instrumen.core.network.OrkestraJson
+import id.instrumen.core.network.StrictJsonSchemaValidator
 import id.instrumen.core.network.dto.ChatCompletionChunk
 import id.instrumen.core.network.dto.ChatCompletionRequest
 import id.instrumen.core.network.dto.ChatMessageDto
 import id.instrumen.core.network.dto.FinishReason
+import id.instrumen.core.network.dto.FunctionToolDto
+import id.instrumen.core.network.dto.ResponseFormatDto
 import id.instrumen.core.network.dto.StreamOptionsDto
+import id.instrumen.core.network.dto.ToolChoiceDto
+import id.instrumen.core.network.dto.ToolDto
 import id.instrumen.core.network.dto.UsageDto
 import id.instrumen.core.network.runApi
 import id.instrumen.features.domain.ChatRequestValidator
 import id.instrumen.features.domain.GenerationController
 import id.instrumen.features.domain.GenerationPhase
 import id.instrumen.features.domain.GenerationSnapshot
+import id.instrumen.features.domain.OutputMode
 import id.instrumen.features.domain.SamplingParams
+import id.instrumen.features.domain.ToolChoiceMode
+import id.instrumen.features.domain.ToolDefinitionItem
+import id.instrumen.features.domain.toolChoiceFromColumn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -69,7 +79,14 @@ private data class PreparedRequest(
     val modelId: String,
     val request: ChatCompletionRequest,
     val stream: Boolean,
-    val assistantMessageId: String
+    val assistantMessageId: String,
+    val toolDefinitionIds: Map<String, String> = emptyMap()
+)
+
+private data class ResolvedOutput(
+    val mode: OutputMode,
+    val responseFormat: ResponseFormatDto?,
+    val toolChoice: ToolChoiceMode?
 )
 
 private data class FinalizeParams(
@@ -131,6 +148,7 @@ class GenerationCoordinator(
 
     private val snapshots = ConcurrentHashMap<String, MutableStateFlow<GenerationSnapshot>>()
     private val jobs = ConcurrentHashMap<String, Job>()
+    private val activeAccumulators = ConcurrentHashMap<String, StreamAccumulator>()
 
     override fun snapshot(conversationId: String): StateFlow<GenerationSnapshot> =
         snapshots.getOrPut(conversationId) {
@@ -153,7 +171,68 @@ class GenerationCoordinator(
         userText: String
     ): AppResult<Unit> = when (val prepared = prepare(conversationId, profileId, userText)) {
         is AppResult.Failure -> prepared
-        is AppResult.Success -> startGeneration(prepared.value)
+        is AppResult.Success -> startGeneration(
+            prepared.value,
+            openerText = prepared.value.request.messages.lastOrNull()?.content.orEmpty()
+        )
+    }
+
+    override suspend fun submitToolResult(
+        conversationId: String,
+        profileId: String,
+        toolCallId: String,
+        resultJson: String
+    ): AppResult<Unit> {
+        if (runCatching { OrkestraJson.parseToJsonElement(resultJson) }.isFailure) {
+            return failure(AppError.Kind.VALIDATION, "Hasil tool harus JSON valid", "tool_result")
+        }
+        if (jobs[conversationId]?.isActive == true) {
+            return failure(AppError.Kind.VALIDATION, "Generasi masih berjalan", "generation_in_progress")
+        }
+        val toolCall = deps.database.toolCallDao().getById(toolCallId)
+            ?: return failure(AppError.Kind.NOT_FOUND, "Tool call tidak ditemukan", "not_found")
+        val parent = deps.database.messageDao().getById(toolCall.messageId)
+        if (parent == null || parent.conversationId != conversationId) {
+            return failure(AppError.Kind.NOT_FOUND, "Tool call tidak ditemukan", "not_found")
+        }
+        if (toolCall.status != ToolCallStatus.RECEIVED && toolCall.status != ToolCallStatus.APPROVED) {
+            return failure(
+                AppError.Kind.VALIDATION,
+                "Tool call belum dapat dikirim (status ${toolCall.status})",
+                "tool_result"
+            )
+        }
+        val profile = deps.database.serverProfileDao().getById(profileId)
+            ?: return failure(AppError.Kind.NOT_FOUND, "Profil tidak ditemukan", "not_found")
+        val conversation = deps.database.conversationDao().getById(conversationId)
+            ?: return failure(AppError.Kind.NOT_FOUND, "Percakapan tidak ditemukan", "not_found")
+        val now = deps.clock.nowMillis()
+        deps.database.withTransaction {
+            deps.database.messageDao().insert(
+                MessageEntity(
+                    id = UUID.randomUUID().toString(),
+                    conversationId = conversationId,
+                    sequence = deps.database.messageDao().nextSequence(conversationId),
+                    role = MessageRole.TOOL,
+                    content = resultJson,
+                    toolCallId = toolCallId,
+                    status = MessageStatus.COMPLETE,
+                    createdAt = now,
+                    updatedAt = now,
+                    completedAt = now
+                )
+            )
+            deps.database.toolCallDao().setResult(toolCallId, resultJson, ToolCallStatus.EXECUTED, now)
+            deps.database.conversationDao().touch(conversationId, now)
+        }
+        // Generasi lanjutan adalah request baru yang disengaja pengguna (bukan retry).
+        // Pesan tool di atas tetap tersimpan walau validasi berikut gagal; tool call
+        // yang sudah EXECUTED tidak dapat dikirim ulang.
+        val prepared = when (val validated = validateAndBuild(profile, conversation, userText = null)) {
+            is AppResult.Failure -> return validated
+            is AppResult.Success -> validated.value
+        }
+        return startGeneration(prepared, openerText = null)
     }
 
     private suspend fun prepare(
@@ -178,21 +257,45 @@ class GenerationCoordinator(
     private suspend fun validateAndBuild(
         profile: ServerProfileEntity,
         conversation: ConversationEntity,
-        userText: String
+        userText: String?
     ): AppResult<PreparedRequest> {
         val sampling = conversation.toSampling()
         val samplingCheck = ChatRequestValidator.validateSampling(sampling)
         val history = deps.database.messageDao().getByConversation(conversation.id)
             .filter { it.status == MessageStatus.COMPLETE }
-        val promptTexts = listOfNotNull(conversation.systemPrompt) +
-            history.map { it.content } + userText
+        val promptTexts = listOfNotNull(conversation.systemPrompt, userText) +
+            history.map { it.content }
         val promptCheck = ChatRequestValidator.validatePromptLength(promptTexts, profile.contextWindowHint)
-        val request = buildChatRequest(conversation, sampling, history, userText)
+        val output = resolveOutputConfig(conversation)
+        val enabledTools = if (conversation.useTools) {
+            deps.database.toolDefinitionDao().getEnabled()
+        } else {
+            emptyList()
+        }
+        val outputCheck = ChatRequestValidator.validateOutputConfig(
+            output.mode,
+            output.toolChoice,
+            enabledTools.map { it.toItem() }
+        )
+        val schemaCheck = strictSchemaCheck(output.responseFormat)
+        val effectiveStream = conversation.stream || output.toolChoice?.isToolMode == true
+        val request = buildChatRequest(
+            conversation = conversation,
+            sampling = sampling,
+            history = history,
+            userText = userText,
+            enabledTools = enabledTools,
+            responseFormat = output.responseFormat,
+            toolChoice = output.toolChoice,
+            effectiveStream = effectiveStream
+        )
         val bodyBytes = OrkestraJson.encodeToString(request).toByteArray(Charsets.UTF_8).size
         val bodyCheck = ChatRequestValidator.validateBodySize(bodyBytes)
         return when {
             samplingCheck is AppResult.Failure -> samplingCheck
             promptCheck is AppResult.Failure -> promptCheck
+            outputCheck is AppResult.Failure -> outputCheck
+            schemaCheck != null -> schemaCheck
             bodyCheck is AppResult.Failure -> bodyCheck
             else -> AppResult.Success(
                 PreparedRequest(
@@ -204,32 +307,56 @@ class GenerationCoordinator(
                         .getLatestForProfileKind(profile.id, CredentialKind.API_KEY)?.id,
                     modelId = conversation.modelId,
                     request = request,
-                    stream = conversation.stream,
-                    assistantMessageId = ""
+                    stream = effectiveStream,
+                    assistantMessageId = "",
+                    toolDefinitionIds = enabledTools.associate { it.name to it.id }
                 )
             )
         }
     }
 
-    private suspend fun startGeneration(prepared: PreparedRequest): AppResult<Unit> {
+    /** Mode output + tool choice ter-resolve dari kolom percakapan (D-P5-4: validasi ulang). */
+    private fun resolveOutputConfig(conversation: ConversationEntity): ResolvedOutput {
+        val responseFormat = conversation.responseFormatJson?.let { json ->
+            runCatching { OrkestraJson.decodeFromString<ResponseFormatDto>(json) }.getOrNull()
+        }
+        val mode = when (responseFormat) {
+            is ResponseFormatDto.JsonSchema ->
+                OutputMode.JsonSchema(name = responseFormat.name, schemaJson = responseFormat.schemaJson)
+            ResponseFormatDto.JsonObjectType -> OutputMode.JsonObject
+            else -> OutputMode.Text
+        }
+        return ResolvedOutput(
+            mode = mode,
+            responseFormat = responseFormat,
+            toolChoice = toolChoiceFromColumn(conversation.toolChoice)
+        )
+    }
+
+    private fun strictSchemaCheck(responseFormat: ResponseFormatDto?): AppResult.Failure? {
+        val schema = (responseFormat as? ResponseFormatDto.JsonSchema) ?: return null
+        val element = runCatching { OrkestraJson.parseToJsonElement(schema.schemaJson) }.getOrNull()
+            ?: return failure(AppError.Kind.VALIDATION, "JSON skema tidak valid", "response_format")
+        val first = StrictJsonSchemaValidator.validate(element).firstOrNull() ?: return null
+        return AppResult.Failure(
+            AppError(
+                kind = AppError.Kind.VALIDATION, message = first,
+                param = "response_format", errorCode = "invalid_value"
+            )
+        )
+    }
+
+    private suspend fun startGeneration(
+        prepared: PreparedRequest,
+        openerText: String?
+    ): AppResult<Unit> {
         val now = deps.clock.nowMillis()
         val baseSequence = deps.database.messageDao().nextSequence(prepared.conversationId)
         val conversationId = prepared.conversationId
-        val userMessage = MessageEntity(
-            id = UUID.randomUUID().toString(),
-            conversationId = conversationId,
-            sequence = baseSequence,
-            role = MessageRole.USER,
-            content = prepared.request.messages.last().content,
-            status = MessageStatus.COMPLETE,
-            createdAt = now,
-            updatedAt = now,
-            completedAt = now
-        )
         val assistantMessage = MessageEntity(
             id = UUID.randomUUID().toString(),
             conversationId = conversationId,
-            sequence = baseSequence + 1,
+            sequence = if (openerText == null) baseSequence else baseSequence + 1,
             role = MessageRole.ASSISTANT,
             content = "",
             status = MessageStatus.STREAMING,
@@ -237,7 +364,21 @@ class GenerationCoordinator(
             updatedAt = now
         )
         deps.database.withTransaction {
-            deps.database.messageDao().insert(userMessage)
+            if (openerText != null) {
+                deps.database.messageDao().insert(
+                    MessageEntity(
+                        id = UUID.randomUUID().toString(),
+                        conversationId = conversationId,
+                        sequence = baseSequence,
+                        role = MessageRole.USER,
+                        content = openerText,
+                        status = MessageStatus.COMPLETE,
+                        createdAt = now,
+                        updatedAt = now,
+                        completedAt = now
+                    )
+                )
+            }
             deps.database.conversationDao().touch(conversationId, now)
             deps.database.messageDao().insert(assistantMessage)
         }
@@ -303,24 +444,29 @@ class GenerationCoordinator(
         clients: ApiClientSet
     ) {
         val accumulator = StreamAccumulator()
+        activeAccumulators[prepared.conversationId] = accumulator
         var lastPersistAt = 0L
         var streamError: AppError? = null
-        val completed = withTimeoutOrNull(GENERATION_WATCHDOG_MS) {
-            clients.streams.chatStream(prepared.chatBaseUrl, prepared.request).collect { update ->
-                streamError = applyStreamUpdate(update, prepared, accumulator) ?: streamError
-                if (accumulator.text.isNotEmpty() || accumulator.tools.isNotEmpty()) {
-                    val now = deps.clock.nowMillis()
-                    if (now - lastPersistAt >= PERSIST_THROTTLE_MS) {
-                        deps.database.messageDao().appendContent(
-                            prepared.assistantMessageId, accumulator.text.toString(), now
-                        )
-                        lastPersistAt = now
+        run {
+            val completed = withTimeoutOrNull(GENERATION_WATCHDOG_MS) {
+                clients.streams.chatStream(prepared.chatBaseUrl, prepared.request).collect { update ->
+                    streamError = applyStreamUpdate(update, prepared, accumulator) ?: streamError
+                    if (accumulator.text.isNotEmpty() || accumulator.tools.isNotEmpty()) {
+                        val now = deps.clock.nowMillis()
+                        if (now - lastPersistAt >= PERSIST_THROTTLE_MS) {
+                            deps.database.messageDao().appendContent(
+                                prepared.assistantMessageId, accumulator.text.toString(), now
+                            )
+                            persistStreamingTools(prepared, accumulator, now)
+                            lastPersistAt = now
+                        }
                     }
                 }
+                true
             }
-            true
+            finalizeStreaming(prepared, accumulator, streamError, completed == null)
+            activeAccumulators.remove(prepared.conversationId)
         }
-        finalizeStreaming(prepared, accumulator, streamError, completed == null)
     }
 
     private fun applyStreamUpdate(
@@ -392,16 +538,40 @@ class GenerationCoordinator(
         }
     }
 
+    private suspend fun persistStreamingTools(
+        prepared: PreparedRequest,
+        accumulator: StreamAccumulator,
+        now: Long
+    ) {
+        accumulator.tools.values.forEach { tool ->
+            deps.database.toolCallDao().upsert(
+                ToolCallEntity(
+                    id = tool.id,
+                    messageId = prepared.assistantMessageId,
+                    toolDefinitionId = prepared.toolDefinitionIds[tool.name],
+                    toolName = tool.name,
+                    argumentsJson = tool.arguments.toString(),
+                    argumentsValid = false,
+                    status = ToolCallStatus.STREAMING,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+        }
+    }
+
     private suspend fun finalizeCancelled(prepared: PreparedRequest) {
         val current = deps.database.messageDao().getById(prepared.assistantMessageId)
         val snapshotText = snapshot(prepared.conversationId).value.streamText
+        val cancelledTools = activeAccumulators.remove(prepared.conversationId)?.toolsSnapshot()
+            ?: emptyMap()
         finalize(
             FinalizeParams(
                 prepared = prepared,
                 content = snapshotText.ifBlank { current?.content.orEmpty() },
                 remoteId = current?.remoteId,
                 usage = null,
-                tools = emptyMap(),
+                tools = cancelledTools,
                 status = MessageStatus.CANCELLED,
                 error = null,
                 finishReason = LocalFinishReason.CANCELLED
@@ -474,6 +644,7 @@ class GenerationCoordinator(
                 ToolCallEntity(
                     id = id,
                     messageId = params.prepared.assistantMessageId,
+                    toolDefinitionId = params.prepared.toolDefinitionIds[name],
                     toolName = name,
                     argumentsJson = arguments,
                     argumentsValid = valid,
@@ -505,7 +676,11 @@ private fun buildChatRequest(
     conversation: ConversationEntity,
     sampling: SamplingParams,
     history: List<MessageEntity>,
-    userText: String
+    userText: String?,
+    enabledTools: List<ToolDefinitionEntity>,
+    responseFormat: ResponseFormatDto?,
+    toolChoice: ToolChoiceMode?,
+    effectiveStream: Boolean
 ): ChatCompletionRequest {
     val messages = mutableListOf<ChatMessageDto>()
     conversation.systemPrompt?.takeIf { it.isNotBlank() }?.let {
@@ -518,7 +693,34 @@ private fun buildChatRequest(
             toolCallId = if (message.role == MessageRole.TOOL) message.toolCallId else null
         )
     }
-    messages += ChatMessageDto(role = "user", content = userText)
+    if (userText != null) {
+        messages += ChatMessageDto(role = "user", content = userText)
+    }
+    val tools = if (conversation.useTools && enabledTools.isNotEmpty()) {
+        enabledTools.map { definition ->
+            ToolDto(
+                function = FunctionToolDto(
+                    name = definition.name,
+                    description = definition.description.takeIf { it.isNotBlank() },
+                    parametersJson = definition.parametersJson,
+                    strict = definition.strict
+                )
+            )
+        }
+    } else {
+        null
+    }
+    val toolChoiceDto = if (tools == null) {
+        null
+    } else {
+        when (toolChoice) {
+            ToolChoiceMode.Auto -> ToolChoiceDto.Keyword("auto")
+            ToolChoiceMode.None -> ToolChoiceDto.Keyword("none")
+            ToolChoiceMode.Required -> ToolChoiceDto.Keyword("required")
+            is ToolChoiceMode.Function -> ToolChoiceDto.Function(toolChoice.name)
+            null -> null
+        }
+    }
     return ChatCompletionRequest(
         model = conversation.modelId,
         messages = messages,
@@ -529,14 +731,22 @@ private fun buildChatRequest(
         repetitionPenalty = sampling.repetitionPenalty,
         seed = sampling.seed,
         stop = sampling.stop.ifEmpty { null },
-        stream = conversation.stream,
-        streamOptions = if (conversation.stream && conversation.includeUsage) {
+        stream = effectiveStream,
+        streamOptions = if (effectiveStream && conversation.includeUsage) {
             StreamOptionsDto(includeUsage = true)
         } else {
             null
-        }
+        },
+        responseFormat = responseFormat,
+        tools = tools,
+        toolChoice = toolChoiceDto
     )
 }
+
+private fun ToolDefinitionEntity.toItem(): ToolDefinitionItem = ToolDefinitionItem(
+    id = id, name = name, description = description,
+    parametersJson = parametersJson, strict = strict, enabled = enabled
+)
 
 private fun ConversationEntity.toSampling(): SamplingParams = SamplingParams(
     temperature = temperature,
