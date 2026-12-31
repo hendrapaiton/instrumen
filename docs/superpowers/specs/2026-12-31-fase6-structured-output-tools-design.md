@@ -89,15 +89,17 @@ perubahan skema Room.
   `{"type":"json_schema","json_schema":{...}}`); validator lokal mem-parse teks yang
   sama saat panel diterapkan dan saat request disusun (defense in depth — DB bisa
   berisi nilai lama/rusak).
-- **D-P5-5 Validator strict di domain fitur.** `StrictSchemaValidator` murni
-  (tanpa Android) di `features/domain`, dipakai bersama oleh panel Output (schema
-  `response_format`), panel Tools (schema `parameters`), dan coordinator. Aturan sama
-  untuk keduanya kecuali batas byte: `response_format` ≤64 KiB (kebijakan lokal),
-  `parameters` ≤65.536 byte (batas server). Parameter tool tidak wajib memenuhi aturan
-  strict penuh di sisi klien? — **diputuskan: aturan strict yang sama diterapkan**
-  (additionalProperties/required/dst.) karena gerbang roadmap meminta penolakan lokal
-  untuk schema >64 KiB dan kontrak menyebutkan batas yang sama; UI menampilkan aturan
-  yang berlaku agar pengguna tidak terkejut. *(Catatan builder: bila ini terbukti terlalu
+- **D-P5-5 Validator strict dipakai ulang.** `StrictJsonSchemaValidator` sudah ada di
+  `core:network` sejak P1 (root anyOf/oneOf, additionalProperties, required, node/
+  properti/kedalaman/enum) — dipakai apa adanya oleh repository (`app/data`) dan
+  coordinator; modul `features` tidak bergantung ke `core:network`, jadi validasi
+  schema JSON dilakukan repository dan kegagalan ditampilkan panel sebagai error
+  simpan. Celah validator saat ini diperbaiki: objek `type:"object"` tanpa `properties`
+  juga wajib `additionalProperties:false` (kontrak `01` §6.5). Cek struktural murni
+  (jumlah tool, referensi `function:<name>`, nama kosong, batas byte UTF-8) tetap di
+  `ChatRequestValidator` (`features/domain`). Aturan sama untuk `response_format` dan
+  `parameters` kecuali batas byte: `response_format` ≤64 KiB (kebijakan lokal),
+  `parameters` ≤65.536 byte (batas server). *(Catatan builder: bila ini terbukti terlalu
   ketat untuk parameters, longgarkan hanya-level root-anyOf/required di satu tempat.)*
 - **D-P5-6 Penyimpanan hasil tool = pesan baru, bukan generasi ulang diam-diam.**
   `GenerationController` mendapat operasi baru `submitToolResult(toolCallId, resultJson)`:
@@ -117,10 +119,10 @@ perubahan skema Room.
   ke/dari `response_format_json: String?` (teks JSON utuh, D-P5-4).
 - `ToolChoiceMode`: `Auto` | `None` | `Required` | `Function(name)`; konversi ke/dari
   kolom `tool_choice` (`auto`/`none`/`required`/`function:<name>`, null = default server).
-- `StrictSchemaValidator.validate(schemaJson, byteLimit): AppResult<Unit>` — parse JSON,
-  hitung node/properti/kedalaman/enum, cek root anyOf/oneOf, additionalProperties,
-  required ⊇ properties; kegagalan membawa `param` yang tepat
-  (`response_format` atau `tools`) agar pesan UI jelas.
+- Validasi isi schema memakai `StrictJsonSchemaValidator` yang sudah ada (D-P5-5);
+  repository mem-parse `schemaJson`/`parametersJson` menjadi `JsonElement`, menjalankan
+  validator, dan memetakan pelanggaran menjadi `AppError` VALIDATION dengan `param`
+  yang tepat (`response_format` atau `tools`).
 - `ChatRequestValidator` diperluas: `validateOutputConfig(mode, tools, toolChoice)` —
   enabled ≤16, `function:<name>` harus ada di tools enabled, mode tool (`required`/
   function) dengan tools kosong ditolak lokal, batas byte per D-P5-5.
@@ -169,10 +171,11 @@ perubahan skema Room.
 
 ## Pengujian (gerbang Fase 6)
 
-- Unit `StrictSchemaValidatorTest`: tiap aturan (root anyOf/oneOf; object tanpa
-  `additionalProperties:false`; properti hilang dari `required`; >5.000 node;
-  kedalaman >10; enum >1.000; >64 KiB / >65.536 byte; JSON tidak valid) ditolak lokal
-  dengan `param` benar; schema strict minimal valid lolos.
+- Unit `StrictJsonSchemaValidatorTest` (`core:network`, diperluas): tiap aturan (root
+  anyOf/oneOf; object tanpa `additionalProperties:false` termasuk `type:"object"` tanpa
+  `properties`; properti hilang dari `required`; >5.000 node; kedalaman >10; enum
+  >1.000) menghasilkan pelanggaran; schema strict minimal valid lolos tanpa pelanggaran.
+  Batas byte & JSON tidak valid diuji pada level repository/validator domain.
 - Unit `ChatRequestValidatorTest` tambahan: tools >16 enabled, `function:<name>` tak
   dikenal, mode tool tanpa tools → ditolak sebelum request.
 - Serialisasi DTO (sudah ada `DtoSerializationTest`): tambah kasus `tool_choice`
