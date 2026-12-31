@@ -226,7 +226,31 @@ fun SettingsScreen(viewModel: SettingsViewModel = koinViewModel()) {
             checked = settings.developerMetricsEnabled,
             onCheckedChange = { viewModel.onAction(SettingsUiAction.SetDeveloperMetricsEnabled(it)) }
         )
+        if (settings.developerMetricsEnabled) {
+            DiagnosticsSection(state) { viewModel.onAction(SettingsUiAction.LoadMetrics) }
+        }
         Text("Tidak ada API key/token yang disimpan di layar ini; secret hanya di Android Keystore.")
+    }
+}
+
+@Composable
+private fun DiagnosticsSection(
+    state: SettingsUiState,
+    onLoadMetrics: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(text = "Diagnostics")
+        Text("/metrics bersifat publik tanpa autentikasi; tampilkan hanya pada server tepercaya.")
+        Button(onClick = onLoadMetrics, enabled = !state.metricsLoading) {
+            Text(if (state.metricsLoading) "Memuat…" else "Muat metrik")
+        }
+        state.metricsError?.let {
+            Text(text = it, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+        }
+        state.metrics.forEach { line ->
+            val labels = line.labels?.let { "{$it}" }.orEmpty()
+            Text(text = "${line.name}$labels = ${line.value}")
+        }
     }
 }
 

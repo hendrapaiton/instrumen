@@ -106,5 +106,5 @@ val repositoryModule = module {
     viewModel { ConnectionsViewModel(get(), get(), get(), get(), get()) }
     viewModel { ChatViewModel(get(), get(), get()) }
     viewModel { ModelsViewModel(get(), get(), get()) }
-    viewModel { SettingsViewModel(get()) }
+    viewModel { SettingsViewModel(get(), get()) }
 }

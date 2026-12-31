@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.instrumen.core.model.AppResult
 import id.instrumen.features.domain.LoadModelsUseCase
+import id.instrumen.features.domain.MetricLine
 import id.instrumen.features.domain.ModelItem
 import id.instrumen.features.domain.ModelsStore
+import id.instrumen.features.domain.PlaygroundRepository
 import id.instrumen.features.domain.ProfileItem
 import id.instrumen.features.domain.ProfileStore
 import id.instrumen.features.domain.SettingsItem
@@ -116,7 +118,10 @@ class ModelsViewModel(
 }
 
 data class SettingsUiState(
-    val settings: SettingsItem = SettingsItem()
+    val settings: SettingsItem = SettingsItem(),
+    val metrics: List<MetricLine> = emptyList(),
+    val metricsLoading: Boolean = false,
+    val metricsError: String? = null
 )
 
 sealed interface SettingsUiAction {
@@ -126,10 +131,14 @@ sealed interface SettingsUiAction {
     data class SetUsageRetentionDays(val days: Int) : SettingsUiAction
     data class SetResponseRetentionDays(val days: Int) : SettingsUiAction
     data class SetDeveloperMetricsEnabled(val enabled: Boolean) : SettingsUiAction
+    data object LoadMetrics : SettingsUiAction
 }
 
-/** ViewModel Pengaturan: seluruhnya preferensi non-rahasia (`02` §7.3). */
-class SettingsViewModel(private val settingsStore: SettingsStore) : ViewModel() {
+/** ViewModel Pengaturan: preferensi non-rahasia (`02` §7.3) + diagnostik metrics. */
+class SettingsViewModel(
+    private val settingsStore: SettingsStore,
+    private val playgroundRepository: PlaygroundRepository
+) : ViewModel() {
 
     private val mutableState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = mutableState.asStateFlow()
@@ -143,6 +152,10 @@ class SettingsViewModel(private val settingsStore: SettingsStore) : ViewModel() 
     }
 
     fun onAction(action: SettingsUiAction) {
+        if (action == SettingsUiAction.LoadMetrics) {
+            loadMetrics()
+            return
+        }
         viewModelScope.launch {
             when (action) {
                 is SettingsUiAction.SetThemeMode -> settingsStore.setThemeMode(action.themeMode)
@@ -156,6 +169,24 @@ class SettingsViewModel(private val settingsStore: SettingsStore) : ViewModel() 
                     settingsStore.setResponseRetentionDays(action.days)
                 is SettingsUiAction.SetDeveloperMetricsEnabled ->
                     settingsStore.setDeveloperMetricsEnabled(action.enabled)
+                SettingsUiAction.LoadMetrics -> Unit
+            }
+        }
+    }
+
+    private fun loadMetrics() {
+        viewModelScope.launch {
+            mutableState.update { it.copy(metricsLoading = true, metricsError = null) }
+            when (val result = playgroundRepository.fetchMetrics()) {
+                is AppResult.Success -> mutableState.update {
+                    it.copy(metrics = result.value, metricsLoading = false)
+                }
+                is AppResult.Failure -> mutableState.update {
+                    it.copy(
+                        metricsLoading = false,
+                        metricsError = result.error.message ?: "Gagal memuat metrik"
+                    )
+                }
             }
         }
     }
