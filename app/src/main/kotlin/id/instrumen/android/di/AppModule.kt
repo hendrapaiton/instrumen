@@ -7,6 +7,7 @@ import id.instrumen.android.data.GenerationDeps
 import id.instrumen.android.data.QuotaRecorder
 import id.instrumen.android.data.AppCredentialSaver
 import id.instrumen.android.data.AppModelsStore
+import id.instrumen.android.data.AppPlaygroundRepository
 import id.instrumen.android.data.AppProfileStore
 import id.instrumen.android.data.AppSettingsStore
 import id.instrumen.android.data.CredentialRepository
@@ -23,6 +24,7 @@ import id.instrumen.features.domain.CredentialSaver
 import id.instrumen.features.domain.DeleteProfileUseCase
 import id.instrumen.features.domain.LoadModelsUseCase
 import id.instrumen.features.domain.ModelsStore
+import id.instrumen.features.domain.PlaygroundRepository
 import id.instrumen.features.domain.ProfileStore
 import id.instrumen.features.domain.SettingsStore
 import id.instrumen.features.domain.TestConnectionUseCase
@@ -94,6 +96,9 @@ val repositoryModule = module {
     single<CredentialSaver> { AppCredentialSaver(get()) }
     single<ModelsStore> { AppModelsStore(get(), get(), get(), get(), get(), get()) }
     single<SettingsStore> { AppSettingsStore(get()) }
+    single<PlaygroundRepository> {
+        AppPlaygroundRepository(get(), get(), get(), get(), get())
+    }
     single { TestConnectionUseCase(get(), get(), get()) }
     single { LoadModelsUseCase(get()) }
     single { AddApiKeyUseCase(get(), get()) }
