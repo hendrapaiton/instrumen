@@ -184,7 +184,7 @@ class GenerationCoordinator(
         resultJson: String
     ): AppResult<Unit> {
         if (runCatching { OrkestraJson.parseToJsonElement(resultJson) }.isFailure) {
-            return failure(AppError.Kind.VALIDATION, "Hasil tool harus JSON valid", "tool_result")
+            return invalidParam("Hasil tool harus JSON valid", "tool_result")
         }
         if (jobs[conversationId]?.isActive == true) {
             return failure(AppError.Kind.VALIDATION, "Generasi masih berjalan", "generation_in_progress")
@@ -196,11 +196,7 @@ class GenerationCoordinator(
             return failure(AppError.Kind.NOT_FOUND, "Tool call tidak ditemukan", "not_found")
         }
         if (toolCall.status != ToolCallStatus.RECEIVED && toolCall.status != ToolCallStatus.APPROVED) {
-            return failure(
-                AppError.Kind.VALIDATION,
-                "Tool call belum dapat dikirim (status ${toolCall.status})",
-                "tool_result"
-            )
+            return invalidParam("Tool call belum dapat dikirim (status ${toolCall.status})", "tool_result")
         }
         val profile = deps.database.serverProfileDao().getById(profileId)
             ?: return failure(AppError.Kind.NOT_FOUND, "Profil tidak ditemukan", "not_found")
@@ -780,4 +776,13 @@ private fun failure(
     code: String
 ): AppResult.Failure = AppResult.Failure(
     AppError(kind = kind, message = message, errorCode = code)
+)
+
+private fun invalidParam(message: String, param: String): AppResult.Failure = AppResult.Failure(
+    AppError(
+        kind = AppError.Kind.VALIDATION,
+        message = message,
+        param = param,
+        errorCode = "invalid_value"
+    )
 )
