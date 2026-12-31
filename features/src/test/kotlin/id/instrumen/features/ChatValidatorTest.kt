@@ -2,7 +2,13 @@ package id.instrumen.features
 
 import id.instrumen.core.model.AppResult
 import id.instrumen.features.domain.ChatRequestValidator
+import id.instrumen.features.domain.OutputMode
 import id.instrumen.features.domain.SamplingParams
+import id.instrumen.features.domain.ToolChoiceMode
+import id.instrumen.features.domain.ToolDefinitionItem
+import id.instrumen.features.domain.outputModeFromResponseFormatJson
+import id.instrumen.features.domain.toResponseFormatJson
+import id.instrumen.features.domain.toolChoiceFromColumn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -72,5 +78,99 @@ class ChatValidatorTest {
         assertTrue(result is AppResult.Success)
         val over = ChatRequestValidator.validatePromptLength(listOf(longText), contextWindowHint = 512)
         assertEquals("prompt", (over as AppResult.Failure).error.param)
+    }
+
+    private fun tool(name: String): ToolDefinitionItem =
+        ToolDefinitionItem(id = name, name = name, parametersJson = "{}", enabled = true)
+
+    @Test
+    fun outputConfigRejectsBlankSchemaNameAndOversizeSchema() {
+        val blankName = ChatRequestValidator.validateOutputConfig(
+            OutputMode.JsonSchema(name = " ", schemaJson = "{}"),
+            toolChoice = null,
+            enabledTools = emptyList()
+        )
+        assertEquals("response_format", paramOf(blankName))
+
+        val oversize = ChatRequestValidator.validateOutputConfig(
+            OutputMode.JsonSchema(name = "s", schemaJson = " ".repeat(65_537)),
+            toolChoice = null,
+            enabledTools = emptyList()
+        )
+        assertEquals("response_format", paramOf(oversize))
+    }
+
+    @Test
+    fun outputConfigRejectsTooManyToolsUnknownFunctionAndToolModeWithoutTools() {
+        val tooMany = ChatRequestValidator.validateOutputConfig(
+            OutputMode.Text,
+            toolChoice = null,
+            enabledTools = List(17) { tool("t$it") }
+        )
+        assertEquals("tools", paramOf(tooMany))
+
+        val unknownFn = ChatRequestValidator.validateOutputConfig(
+            OutputMode.Text,
+            toolChoice = ToolChoiceMode.Function("get_weather"),
+            enabledTools = listOf(tool("other"))
+        )
+        assertEquals("tool_choice", paramOf(unknownFn))
+
+        val requiredNoTools = ChatRequestValidator.validateOutputConfig(
+            OutputMode.Text,
+            toolChoice = ToolChoiceMode.Required,
+            enabledTools = emptyList()
+        )
+        assertEquals("tool_choice", paramOf(requiredNoTools))
+    }
+
+    @Test
+    fun outputConfigAcceptsValidCombinations() {
+        val result = ChatRequestValidator.validateOutputConfig(
+            OutputMode.JsonSchema(
+                name = "jawaban",
+                schemaJson = """{"type":"object","properties":{"x":{"type":"string"}},""" +
+                    """"required":["x"],"additionalProperties":false}"""
+            ),
+            toolChoice = ToolChoiceMode.Function("get_weather"),
+            enabledTools = listOf(tool("get_weather"))
+        )
+        assertTrue(result is AppResult.Success)
+        assertTrue(
+            ChatRequestValidator.validateOutputConfig(
+                OutputMode.Text, toolChoice = ToolChoiceMode.Auto, enabledTools = emptyList()
+            ) is AppResult.Success
+        )
+    }
+
+    @Test
+    fun responseFormatJsonRoundTripAndToolChoiceColumnRoundTrip() {
+        assertEquals(null, OutputMode.Text.toResponseFormatJson())
+        assertEquals("""{"type":"json_object"}""", OutputMode.JsonObject.toResponseFormatJson())
+        val schemaJson = """{"type":"object"}"""
+        val wire = OutputMode.JsonSchema(name = "a\"b", schemaJson = schemaJson).toResponseFormatJson()
+        assertTrue(wire.toString(), wire!!.contains("\"strict\":true") && wire.contains(schemaJson))
+        assertTrue(wire.contains("a\\\"b"))
+
+        assertEquals(OutputMode.Text, outputModeFromResponseFormatJson(null))
+        assertEquals(OutputMode.Text, outputModeFromResponseFormatJson("bukan json"))
+        assertEquals(
+            OutputMode.JsonObject,
+            outputModeFromResponseFormatJson("""{"type":"json_object"}""")
+        )
+
+        assertEquals("auto", ToolChoiceMode.Auto.toColumn())
+        assertEquals("none", ToolChoiceMode.None.toColumn())
+        assertEquals("required", ToolChoiceMode.Required.toColumn())
+        assertEquals("function:get_weather", ToolChoiceMode.Function("get_weather").toColumn())
+        assertEquals(ToolChoiceMode.Auto, toolChoiceFromColumn("auto"))
+        assertEquals(ToolChoiceMode.None, toolChoiceFromColumn("none"))
+        assertEquals(ToolChoiceMode.Required, toolChoiceFromColumn("required"))
+        assertEquals(ToolChoiceMode.Function("get_weather"), toolChoiceFromColumn("function:get_weather"))
+        assertEquals(null, toolChoiceFromColumn("acak"))
+        assertEquals(null, toolChoiceFromColumn(null))
+        assertTrue(ToolChoiceMode.Required.isToolMode)
+        assertTrue(ToolChoiceMode.Function("x").isToolMode)
+        assertTrue(!ToolChoiceMode.Auto.isToolMode)
     }
 }
