@@ -4,6 +4,7 @@ import id.instrumen.core.model.AppResult
 import id.instrumen.core.model.CompletionRunStatus
 import id.instrumen.core.model.LocalFinishReason
 import kotlinx.coroutines.flow.Flow
+import kotlin.math.sqrt
 
 /** Satu baris metrik Prometheus hasil parse (`01` §6.3). */
 data class MetricLine(
@@ -21,32 +22,31 @@ object MetricParser {
 
     private const val MAX_LINES = 500
 
-    fun parse(text: String): List<MetricLine> {
-        val result = mutableListOf<MetricLine>()
-        for (rawLine in text.lineSequence()) {
-            if (result.size >= MAX_LINES) break
-            val line = rawLine.trim()
-            if (line.isEmpty() || line.startsWith("#")) continue
-            parseLine(line)?.let { result += it }
-        }
-        return result
-    }
+    fun parse(text: String): List<MetricLine> = text.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") }
+        .mapNotNull { parseLine(it) }
+        .take(MAX_LINES)
+        .toList()
 
     private fun parseLine(line: String): MetricLine? {
         val nameEnd = line.indexOfFirst { it == '{' || it.isWhitespace() }
-        if (nameEnd <= 0) return null
-        val name = line.substring(0, nameEnd)
-        var index = nameEnd
-        var labels: String? = null
-        if (index < line.length && line[index] == '{') {
-            val labelsEnd = line.indexOf('}', index)
-            if (labelsEnd < 0) return null
-            labels = line.substring(index + 1, labelsEnd)
-            index = labelsEnd + 1
+        val labelsEnd = if (nameEnd > 0 && line.getOrNull(nameEnd) == '{') line.indexOf('}', nameEnd) else -1
+        val valueStart = when {
+            nameEnd <= 0 -> -1
+            line.getOrNull(nameEnd) == '{' && labelsEnd < 0 -> -1
+            line.getOrNull(nameEnd) == '{' -> labelsEnd + 1
+            else -> nameEnd
         }
-        val valueText = line.substring(index).trim()
-        val value = valueText.toDoubleOrNull() ?: return null
-        return MetricLine(name = name, labels = labels, value = value)
+        val value = if (valueStart >= 0) line.substring(valueStart).trim().toDoubleOrNull() else null
+        return when {
+            nameEnd <= 0 || value == null -> null
+            else -> MetricLine(
+                name = line.substring(0, nameEnd),
+                labels = if (labelsEnd > nameEnd) line.substring(nameEnd + 1, labelsEnd) else null,
+                value = value
+            )
+        }
     }
 }
 
@@ -68,7 +68,74 @@ interface PlaygroundRepository {
 
     /** Emisi terakhir selalu `finished=true` pada sukses; kegagalan jaringan/stream menjadi Failure. */
     fun streamCompletion(params: CompletionParams): Flow<AppResult<CompletionProgress>>
+
+    // --- Embeddings (7c) ---
+
+    suspend fun createEmbeddings(
+        inputs: List<String>,
+        format: EmbeddingEncoding,
+        dimensions: Int?,
+        saveHistory: Boolean
+    ): AppResult<List<EmbeddingVectorResult>>
+
+    fun observeEmbeddingHistory(): Flow<List<EmbeddingHistoryItem>>
+
+    suspend fun embeddingVector(id: String): FloatArray?
 }
+
+/** Format encoding embeddings (`01` §6.7); dipetakan ke DTO jaringan di lapisan data. */
+enum class EmbeddingEncoding { FLOAT, BASE64 }
+
+/** Cosine similarity lokal; null bila tidak terdefinisi (dimensi beda, vektor nol, non-finite). */
+fun cosineSimilarity(a: FloatArray, b: FloatArray): Double? {
+    val invalid = a.size != b.size || a.isEmpty() ||
+        a.any { !it.isFinite() } || b.any { !it.isFinite() }
+    var dot = 0.0
+    var normA = 0.0
+    var normB = 0.0
+    for (i in a.indices) {
+        dot += a[i] * b[i]
+        normA += a[i] * a[i]
+        normB += b[i] * b[i]
+    }
+    val denominator = sqrt(normA) * sqrt(normB)
+    return when {
+        invalid -> null
+        denominator == 0.0 || !denominator.isFinite() -> null
+        else -> (dot / denominator).takeIf { it.isFinite() }
+    }
+}
+
+/** Hasil satu vektor embedding (transien, dapat disimpan sebagai riwayat bila opt-in). */
+data class EmbeddingVectorResult(
+    val inputText: String,
+    val vector: FloatArray,
+    val dimensions: Int
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is EmbeddingVectorResult) return false
+        return inputText == other.inputText &&
+            dimensions == other.dimensions &&
+            vector.contentEquals(other.vector)
+    }
+
+    override fun hashCode(): Int {
+        var result = inputText.hashCode()
+        result = 31 * result + dimensions
+        result = 31 * result + vector.contentHashCode()
+        return result
+    }
+}
+
+/** Ringkasan satu record riwayat embedding untuk UI/pemilih cosine. */
+data class EmbeddingHistoryItem(
+    val id: String,
+    val inputText: String,
+    val dimensions: Int,
+    val norm: Double,
+    val createdAt: Long
+)
 
 /** Parameter satu run completions legacy (`01` §6.6). */
 data class CompletionParams(

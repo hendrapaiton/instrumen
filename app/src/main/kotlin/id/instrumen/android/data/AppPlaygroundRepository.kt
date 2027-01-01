@@ -3,6 +3,7 @@ package id.instrumen.android.data
 import id.instrumen.core.common.Clock
 import id.instrumen.core.database.AppDatabase
 import id.instrumen.core.database.entity.CompletionRunEntity
+import id.instrumen.core.database.entity.EmbeddingRecordEntity
 import id.instrumen.core.database.entity.ServerProfileEntity
 import id.instrumen.core.datastore.SettingsDataStore
 import id.instrumen.core.datastore.security.CredentialProvider
@@ -16,13 +17,19 @@ import id.instrumen.core.network.ApiClientSet
 import id.instrumen.core.network.AuthTokenProvider
 import id.instrumen.core.network.OrkestraJson
 import id.instrumen.core.network.dto.CompletionRequest
+import id.instrumen.core.network.dto.EmbeddingsRequest
+import id.instrumen.core.network.dto.EncodingFormat
 import id.instrumen.core.network.dto.FinishReason
 import id.instrumen.core.network.dto.StringOrArray
+import id.instrumen.core.network.dto.EmbeddingVectors
 import id.instrumen.core.network.runApi
 import id.instrumen.features.domain.ChatRequestValidator
 import id.instrumen.features.domain.CompletionParams
 import id.instrumen.features.domain.CompletionProgress
 import id.instrumen.features.domain.CompletionRunItem
+import id.instrumen.features.domain.EmbeddingEncoding
+import id.instrumen.features.domain.EmbeddingHistoryItem
+import id.instrumen.features.domain.EmbeddingVectorResult
 import id.instrumen.features.domain.MetricLine
 import id.instrumen.features.domain.MetricParser
 import id.instrumen.features.domain.PlaygroundRepository
@@ -60,11 +67,18 @@ class AppPlaygroundRepository(
 
     override suspend fun createCompletion(params: CompletionParams): AppResult<CompletionRunItem> {
         val validation = ChatRequestValidator.validateCompletionParams(params)
-        if (validation is AppResult.Failure) return validation
-        val resolved = when (val result = resolveClient()) {
-            is AppResult.Failure -> return result
-            is AppResult.Success -> result.value
+        val resolvedResult = resolveClient()
+        return when {
+            validation is AppResult.Failure -> validation
+            resolvedResult is AppResult.Failure -> resolvedResult
+            else -> executeCompletion(params, (resolvedResult as AppResult.Success).value)
         }
+    }
+
+    private suspend fun executeCompletion(
+        params: CompletionParams,
+        resolved: Pair<ServerProfileEntity, ApiClientSet>
+    ): AppResult<CompletionRunItem> {
         val (profile, clients) = resolved
         val request = params.toRequest(profile.defaultModel ?: "pinned", stream = false)
         return when (val result = runApi { clients.completions.create(request) }) {
@@ -140,27 +154,159 @@ class AppPlaygroundRepository(
             throw cancelledException
         } finally {
             if (params.saveHistory) {
-                val status = when {
-                    cancelled -> CompletionRunStatus.CANCELLED
-                    streamFailure != null -> CompletionRunStatus.ERROR
-                    else -> CompletionRunStatus.COMPLETE
-                }
-                persistRun(
+                persistStreamRun(
                     profile.id, params, request,
-                    CompletionRunItem(
-                        id = UUID.randomUUID().toString(),
-                        promptText = params.promptLines.joinToString("\n"),
+                    StreamRunOutcome(
                         outputText = text.toString(),
                         finishReason = finishReason,
-                        status = status,
-                        promptTokens = null,
-                        completionTokens = null,
-                        createdAt = clock.nowMillis()
+                        cancelled = cancelled,
+                        failed = streamFailure != null
                     )
                 )
             }
         }
         streamFailure?.let { emit(it) }
+    }
+
+    private data class StreamRunOutcome(
+        val outputText: String,
+        val finishReason: LocalFinishReason?,
+        val cancelled: Boolean,
+        val failed: Boolean
+    )
+
+    private suspend fun persistStreamRun(
+        profileId: String,
+        params: CompletionParams,
+        request: CompletionRequest,
+        outcome: StreamRunOutcome
+    ) {
+        val status = when {
+            outcome.cancelled -> CompletionRunStatus.CANCELLED
+            outcome.failed -> CompletionRunStatus.ERROR
+            else -> CompletionRunStatus.COMPLETE
+        }
+        persistRun(
+            profileId, params, request,
+            CompletionRunItem(
+                id = UUID.randomUUID().toString(),
+                promptText = params.promptLines.joinToString("\n"),
+                outputText = outcome.outputText,
+                finishReason = outcome.finishReason,
+                status = status,
+                promptTokens = null,
+                completionTokens = null,
+                createdAt = clock.nowMillis()
+            )
+        )
+    }
+
+    override fun observeEmbeddingHistory(): Flow<List<EmbeddingHistoryItem>> =
+        database.embeddingRecordDao().observeRecent().map { records ->
+            records.map { record ->
+                val vector = decodeBlob(record.vectorBlob)
+                EmbeddingHistoryItem(
+                    id = record.id,
+                    inputText = record.inputText,
+                    dimensions = record.dimensions,
+                    norm = vector?.let { v -> kotlin.math.sqrt(v.sumOf { (it * it).toDouble() }) } ?: 0.0,
+                    createdAt = record.createdAt
+                )
+            }
+        }
+
+    override suspend fun embeddingVector(id: String): FloatArray? =
+        database.embeddingRecordDao().getById(id)?.let { decodeBlob(it.vectorBlob) }
+
+    override suspend fun createEmbeddings(
+        inputs: List<String>,
+        format: EmbeddingEncoding,
+        dimensions: Int?,
+        saveHistory: Boolean
+    ): AppResult<List<EmbeddingVectorResult>> {
+        val validation = ChatRequestValidator.validateEmbeddingInputs(inputs)
+        val resolvedResult = resolveClient(embed = true)
+        return when {
+            validation is AppResult.Failure -> validation
+            resolvedResult is AppResult.Failure -> resolvedResult
+            else -> executeEmbeddings(
+                inputs = inputs,
+                format = format,
+                dimensions = dimensions,
+                saveHistory = saveHistory,
+                resolved = (resolvedResult as AppResult.Success).value
+            )
+        }
+    }
+
+    private suspend fun executeEmbeddings(
+        inputs: List<String>,
+        format: EmbeddingEncoding,
+        dimensions: Int?,
+        saveHistory: Boolean,
+        resolved: Pair<ServerProfileEntity, ApiClientSet>
+    ): AppResult<List<EmbeddingVectorResult>> {
+        val (profile, clients) = resolved
+        val request = EmbeddingsRequest(
+            model = profile.defaultEmbedModel ?: "pinned-embed",
+            input = if (inputs.size == 1) StringOrArray.Single(inputs.first()) else StringOrArray.Multiple(inputs),
+            encodingFormat = if (format == EmbeddingEncoding.BASE64) EncodingFormat.BASE64 else EncodingFormat.FLOAT,
+            dimensions = dimensions
+        )
+        return when (val result = runApi { clients.embeddings.create(request) }) {
+            is AppResult.Failure -> result
+            is AppResult.Success -> {
+                val vectors = result.value.data.sortedBy { it.index }.map { item ->
+                    runCatching { EmbeddingVectors.decode(item.embedding) }
+                        .getOrElse { floatArrayOf() }
+                }
+                val uniformDim = vectors.firstOrNull()?.size
+                if (uniformDim == null || vectors.any { it.size != uniformDim }) {
+                    AppResult.Failure(dimensionMismatchError())
+                } else {
+                    val results = inputs.zip(vectors) { input, vector ->
+                        EmbeddingVectorResult(inputText = input, vector = vector, dimensions = vector.size)
+                    }
+                    if (saveHistory) {
+                        persistEmbeddingHistory(profile.id, request, format, results, result.value.usage?.promptTokens)
+                    }
+                    AppResult.Success(results)
+                }
+            }
+        }
+    }
+
+    private fun dimensionMismatchError(): AppError = AppError(
+        kind = AppError.Kind.STREAM,
+        message = "Dimensi vektor respons tidak seragam",
+        param = "input",
+        errorCode = "dimension_mismatch"
+    )
+
+    private suspend fun persistEmbeddingHistory(
+        profileId: String,
+        request: EmbeddingsRequest,
+        format: EmbeddingEncoding,
+        results: List<EmbeddingVectorResult>,
+        promptTokens: Int?
+    ) {
+        val now = clock.nowMillis()
+        results.forEach { vectorResult ->
+            database.embeddingRecordDao().insert(
+                EmbeddingRecordEntity(
+                    id = UUID.randomUUID().toString(),
+                    profileId = profileId,
+                    credentialId = null,
+                    modelId = request.model,
+                    inputText = vectorResult.inputText,
+                    encodingFormat = if (format == EmbeddingEncoding.BASE64) "base64" else "float",
+                    dimensions = vectorResult.dimensions,
+                    vectorBlob = encodeBlob(vectorResult.vector),
+                    promptTokens = promptTokens,
+                    createdAt = now
+                )
+            )
+        }
     }
 
     private suspend fun persistRun(
@@ -189,33 +335,40 @@ class AppPlaygroundRepository(
     }
 
     /** Pasangan profil aktif + client untuk baseUrl yang dipilih. */
-    protected suspend fun resolveClient(embed: Boolean = false): AppResult<Pair<ServerProfileEntity, ApiClientSet>> {
+    private suspend fun resolveClient(embed: Boolean = false): AppResult<Pair<ServerProfileEntity, ApiClientSet>> {
         val settings = settingsDataStore.settings.first()
-        val profileId = settings.activeProfileId
-            ?: return failure("Profil aktif tidak ditemukan", "no_active_profile")
-        val profile = database.serverProfileDao().getById(profileId)
-            ?: return failure("Profil aktif tidak ditemukan", "no_active_profile")
-        val baseUrl = if (embed) profile.embedBaseUrl else profile.chatBaseUrl
-        if (baseUrl.isNullOrBlank()) {
-            return failure("Profil aktif tidak memiliki URL embedding", "embed_base_url")
+        val profile = settings.activeProfileId?.let { database.serverProfileDao().getById(it) }
+        val baseUrl = profile?.let { if (embed) it.embedBaseUrl else it.chatBaseUrl }
+        val tokenResult = profile?.let { credentialProvider.tokenFor(it.id, CredentialKind.API_KEY) }
+        return when {
+            profile == null -> failure("Profil aktif tidak ditemukan", "no_active_profile")
+            baseUrl.isNullOrBlank() -> AppResult.Failure(
+                AppError(
+                    kind = AppError.Kind.VALIDATION,
+                    message = "Profil aktif tidak memiliki URL embedding",
+                    param = "embed_base_url",
+                    errorCode = "invalid_value"
+                )
+            )
+            tokenResult is AppResult.Failure -> tokenResult
+            else -> {
+                val token = (tokenResult as AppResult.Success).value.reveal()
+                factory.clientFor(
+                    baseUrl = baseUrl,
+                    credentialId = "profile-${profile.id}",
+                    authMode = profile.authMode.name,
+                    tokenProvider = AuthTokenProvider { token }
+                ).mapSuccess { clients -> profile to clients }
+            }
         }
-        val tokenResult = credentialProvider.tokenFor(profile.id, CredentialKind.API_KEY)
-        if (tokenResult is AppResult.Failure) return tokenResult
-        val token = (tokenResult as AppResult.Success).value.reveal()
-        return factory.clientFor(
-            baseUrl = baseUrl,
-            credentialId = "profile-${profile.id}",
-            authMode = profile.authMode.name,
-            tokenProvider = AuthTokenProvider { token }
-        ).mapSuccess { clients -> profile to clients }
     }
 
-    protected fun <T, R> AppResult<T>.mapSuccess(transform: (T) -> R): AppResult<R> = when (this) {
+    private fun <T, R> AppResult<T>.mapSuccess(transform: (T) -> R): AppResult<R> = when (this) {
         is AppResult.Success -> AppResult.Success(transform(value))
         is AppResult.Failure -> this
     }
 
-    protected fun failure(message: String, code: String): AppResult.Failure = AppResult.Failure(
+    private fun failure(message: String, code: String): AppResult.Failure = AppResult.Failure(
         AppError(kind = AppError.Kind.NOT_FOUND, message = message, errorCode = code)
     )
 }
@@ -255,6 +408,19 @@ private fun CompletionRunEntity.toItem(): CompletionRunItem = CompletionRunItem(
 private fun decodePromptLines(promptJson: String): List<String> =
     runCatching { OrkestraJson.decodeFromString<List<String>>(promptJson) }
         .getOrDefault(listOf(promptJson))
+
+private fun encodeBlob(vector: FloatArray): ByteArray {
+    val buffer = java.nio.ByteBuffer.allocate(vector.size * java.lang.Float.BYTES)
+        .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    buffer.asFloatBuffer().put(vector)
+    return buffer.array()
+}
+
+private fun decodeBlob(blob: ByteArray): FloatArray? {
+    if (blob.size % java.lang.Float.BYTES != 0) return null
+    val buffer = java.nio.ByteBuffer.wrap(blob).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+    return FloatArray(buffer.remaining()).also { buffer.get(it) }
+}
 
 private fun FinishReason.toLocal(): LocalFinishReason = when (this) {
     FinishReason.STOP -> LocalFinishReason.STOP

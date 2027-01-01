@@ -173,6 +173,111 @@ class PlaygroundRepositoryInstrumentedTest {
         assertNull(runs.single().completionTokens)
     }
 
+    private fun embeddingsFloatJson(): String =
+        """{"object":"list","data":[""" +
+            """{"object":"embedding","index":0,"embedding":[0.5,-0.25,1.0]},""" +
+            """{"object":"embedding","index":1,"embedding":[0.0,1.0,0.0]}],""" +
+            """"model":"pinned-embed","usage":{"prompt_tokens":4,"completion_tokens":0,"total_tokens":4}}"""
+
+    private fun embeddingsBase64Json(): String {
+        fun encode(values: FloatArray): String {
+            val buffer = java.nio.ByteBuffer.allocate(values.size * 4)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            buffer.asFloatBuffer().put(values)
+            return java.util.Base64.getEncoder().encodeToString(buffer.array())
+        }
+        return """{"object":"list","data":[""" +
+            """{"object":"embedding","index":0,"embedding":"${encode(floatArrayOf(0.5f, -0.25f, 1.0f))}"},""" +
+            """{"object":"embedding","index":1,"embedding":"${encode(floatArrayOf(0.0f, 1.0f, 0.0f))}"}],""" +
+            """"model":"pinned-embed","usage":{"prompt_tokens":4,"completion_tokens":0,"total_tokens":4}}"""
+    }
+
+    private fun embeddingsResponse(body: String): MockResponse = MockResponse().setResponseCode(200)
+        .setHeader("Content-Type", "application/json")
+        .setBody(body)
+
+    @Test
+    fun embeddingsFloatAndBase64AreEquivalent() = runBlocking {
+        server.enqueue(embeddingsResponse(embeddingsFloatJson()))
+        val floatResult = repository.createEmbeddings(
+            inputs = listOf("satu", "dua"),
+            format = id.instrumen.features.domain.EmbeddingEncoding.FLOAT,
+            dimensions = null,
+            saveHistory = false
+        )
+        assertTrue(floatResult.toString(), floatResult is AppResult.Success)
+        val floatVectors = (floatResult as AppResult.Success).value
+        assertEquals(2, floatVectors.size)
+        assertEquals(3, floatVectors[0].dimensions)
+
+        server.enqueue(embeddingsResponse(embeddingsBase64Json()))
+        val base64Result = repository.createEmbeddings(
+            inputs = listOf("satu", "dua"),
+            format = id.instrumen.features.domain.EmbeddingEncoding.BASE64,
+            dimensions = null,
+            saveHistory = false
+        )
+        assertTrue(base64Result.toString(), base64Result is AppResult.Success)
+        val base64Vectors = (base64Result as AppResult.Success).value
+        val cosine = id.instrumen.features.domain.cosineSimilarity(
+            floatVectors[0].vector, base64Vectors[0].vector
+        )
+        assertEquals(1.0, cosine!!, 1e-6)
+        assertTrue(floatVectors[0].vector.contentEquals(base64Vectors[0].vector))
+        assertTrue(repository.observeEmbeddingHistory().first().isEmpty())
+    }
+
+    @Test
+    fun embeddingsDimensionMismatchMapsServerError() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(400).setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"error":{"message":"dimensions harus sama dengan native","type":"invalid_request_error","param":"dimensions","code":"invalid_value"}}"""
+                )
+        )
+        val result = repository.createEmbeddings(
+            inputs = listOf("satu"),
+            format = id.instrumen.features.domain.EmbeddingEncoding.FLOAT,
+            dimensions = 8,
+            saveHistory = false
+        )
+        assertTrue(result is AppResult.Failure)
+        assertEquals("dimensions", (result as AppResult.Failure).error.param)
+    }
+
+    @Test
+    fun embeddingsWithoutEmbedUrlRejectedLocally() = runBlocking {
+        val profile = db.serverProfileDao().getById("prof-1")!!
+        db.serverProfileDao().upsert(profile.copy(embedBaseUrl = null))
+        val result = repository.createEmbeddings(
+            inputs = listOf("satu"),
+            format = id.instrumen.features.domain.EmbeddingEncoding.FLOAT,
+            dimensions = null,
+            saveHistory = false
+        )
+        assertTrue(result is AppResult.Failure)
+        assertEquals("embed_base_url", (result as AppResult.Failure).error.param)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun embeddingsHistoryOptInRoundTripsBlob() = runBlocking {
+        server.enqueue(embeddingsResponse(embeddingsFloatJson()))
+        val result = repository.createEmbeddings(
+            inputs = listOf("satu", "dua"),
+            format = id.instrumen.features.domain.EmbeddingEncoding.FLOAT,
+            dimensions = null,
+            saveHistory = true
+        )
+        assertTrue(result is AppResult.Success)
+        val history = repository.observeEmbeddingHistory().first()
+        assertEquals(2, history.size)
+        assertEquals(3, history.first().dimensions)
+        val satu = history.single { it.inputText == "satu" }
+        val vector = repository.embeddingVector(satu.id)!!
+        assertTrue(vector.contentEquals(floatArrayOf(0.5f, -0.25f, 1.0f)))
+    }
+
     @Test
     fun completionEchoRejectedLocallyWithoutRequest() = runBlocking {
         val result = repository.createCompletion(params(echo = true))

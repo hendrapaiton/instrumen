@@ -59,6 +59,19 @@ private class FakePlaygroundRepository(var metricsResult: AppResult<List<MetricL
         params: id.instrumen.features.domain.CompletionParams
     ): Flow<AppResult<id.instrumen.features.domain.CompletionProgress>> =
         kotlinx.coroutines.flow.emptyFlow()
+
+    override suspend fun createEmbeddings(
+        inputs: List<String>,
+        format: id.instrumen.features.domain.EmbeddingEncoding,
+        dimensions: Int?,
+        saveHistory: Boolean
+    ): AppResult<List<id.instrumen.features.domain.EmbeddingVectorResult>> =
+        AppResult.Failure(AppError(kind = AppError.Kind.VALIDATION, message = "stub"))
+
+    override fun observeEmbeddingHistory(): Flow<List<id.instrumen.features.domain.EmbeddingHistoryItem>> =
+        kotlinx.coroutines.flow.emptyFlow()
+
+    override suspend fun embeddingVector(id: String): FloatArray? = null
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
