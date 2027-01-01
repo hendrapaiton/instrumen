@@ -72,6 +72,33 @@ private class FakePlaygroundRepository(var metricsResult: AppResult<List<MetricL
         kotlinx.coroutines.flow.emptyFlow()
 
     override suspend fun embeddingVector(id: String): FloatArray? = null
+
+    override fun observeResponses(): Flow<List<id.instrumen.features.domain.ResponseRecordItem>> =
+        kotlinx.coroutines.flow.emptyFlow()
+
+    override suspend fun createResponse(
+        input: String,
+        store: Boolean,
+        maxOutputTokens: Int?,
+        temperature: Float?
+    ): AppResult<id.instrumen.features.domain.ResponseRecordItem> =
+        AppResult.Failure(AppError(kind = AppError.Kind.VALIDATION, message = "stub"))
+
+    override fun streamResponse(
+        input: String,
+        store: Boolean,
+        maxOutputTokens: Int?,
+        temperature: Float?,
+        onRecordId: (String) -> Unit
+    ): Flow<AppResult<id.instrumen.features.domain.ResponseProgress>> =
+        kotlinx.coroutines.flow.emptyFlow()
+
+    override suspend fun cancelResponse(serverId: String): AppResult<Unit> = AppResult.Success(Unit)
+
+    override suspend fun syncResponse(
+        serverId: String
+    ): AppResult<id.instrumen.features.domain.ResponseRecordItem> =
+        AppResult.Failure(AppError(kind = AppError.Kind.VALIDATION, message = "stub"))
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

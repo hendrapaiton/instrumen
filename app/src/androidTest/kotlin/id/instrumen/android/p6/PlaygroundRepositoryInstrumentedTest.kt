@@ -15,13 +15,16 @@ import id.instrumen.core.datastore.security.CredentialProvider
 import id.instrumen.core.datastore.security.CredentialRef
 import id.instrumen.core.datastore.security.KeystoreCredentialStore
 import id.instrumen.core.datastore.security.SecureKeyMaterial
+import id.instrumen.core.database.entity.ResponseRecordEntity
 import id.instrumen.core.model.AppResult
 import id.instrumen.core.model.CompletionRunStatus
 import id.instrumen.core.model.CredentialKind
+import id.instrumen.core.model.ResponseRecordStatus
 import id.instrumen.features.domain.CompletionParams
 import id.instrumen.features.domain.SamplingParams
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -276,6 +279,197 @@ class PlaygroundRepositoryInstrumentedTest {
         val satu = history.single { it.inputText == "satu" }
         val vector = repository.embeddingVector(satu.id)!!
         assertTrue(vector.contentEquals(floatArrayOf(0.5f, -0.25f, 1.0f)))
+    }
+
+    // --- Responses (7b) ---
+
+    private fun responseJson(
+        id: String = "resp_1",
+        status: String = "completed",
+        text: String = "Halo!",
+        usage: String = """{"prompt_tokens":6,"completion_tokens":2,"total_tokens":8}"""
+    ): String =
+        """{"id":"$id","object":"response","created_at":1790000000,"status":"$status","model":"pinned",""" +
+            """"output":[{"type":"message","role":"assistant","status":"completed",""" +
+            """"content":[{"type":"output_text","text":"$text"}]}],"usage":$usage}"""
+
+    private fun responseSse(): String =
+        """data: {"type":"response.output_text.delta","id":"resp_s1","delta":"Ha","created_at":1790000000,"model":"pinned"}""" +
+            "\n\n" +
+            """data: {"type":"response.output_text.delta","id":"resp_s1","delta":"lo","created_at":1790000000,"model":"pinned"}""" +
+            "\n\n" +
+            """data: {"type":"response.completed","id":"resp_s1","status":"completed","usage":{"prompt_tokens":6,"completion_tokens":2,"total_tokens":8}}""" +
+            "\n\n" +
+            "data: [DONE]\n\n"
+
+    @Test
+    fun responseCreateJsonMirrorsRecord() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
+                .setBody(responseJson())
+        )
+        val result = repository.createResponse(
+            input = "halo", store = true, maxOutputTokens = null, temperature = null
+        )
+        assertTrue(result.toString(), result is AppResult.Success)
+        val item = (result as AppResult.Success).value
+        assertEquals("resp_1", item.id)
+        assertEquals(ResponseRecordStatus.COMPLETED, item.status)
+        assertEquals("Halo!", item.outputText)
+        assertEquals(8, item.totalTokens)
+        assertTrue(item.storedOnServer)
+        val recorded = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertTrue(recorded.path!!.contains("/v1/responses"))
+    }
+
+    @Test
+    fun responseStreamCompletesAndReportsId() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "text/event-stream; charset=utf-8")
+                .setBody(responseSse())
+        )
+        var seenId: String? = null
+        val updates = repository.streamResponse(
+            input = "halo", store = true, maxOutputTokens = null, temperature = null,
+            onRecordId = { seenId = it }
+        ).toList()
+        assertTrue(updates.toString(), updates.all { it is AppResult.Success })
+        assertEquals("resp_s1", seenId)
+        val progresses = updates.map { (it as AppResult.Success).value }
+        assertEquals("Halo", progresses.last().text)
+        assertEquals(ResponseRecordStatus.COMPLETED, progresses.last().status)
+        val records = repository.observeResponses().first()
+        assertEquals(1, records.size)
+        assertEquals("Halo", records.single().outputText)
+        assertEquals(8, records.single().totalTokens)
+    }
+
+    @Test
+    fun responseCancelCallsEndpointWhileStreaming() = runBlocking {
+        val slowDelta = """data: {"type":"response.output_text.delta","id":"resp_c1","delta":"x","created_at":1790000000,"model":"pinned"}""" + "\n\n"
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "text/event-stream; charset=utf-8")
+                .setBody(slowDelta.repeat(50) + "data: [DONE]\n\n")
+                .throttleBody(8, 40, TimeUnit.MILLISECONDS)
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
+                .setBody(responseJson(id = "resp_c1", status = "cancelled", text = "x"))
+        )
+        val idLatch = java.util.concurrent.CountDownLatch(1)
+        var seenId: String? = null
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            repository.streamResponse(
+                input = "halo", store = true, maxOutputTokens = null, temperature = null,
+                onRecordId = { seenId = it; idLatch.countDown() }
+            ).toList()
+        }
+        assertTrue(idLatch.await(10, TimeUnit.SECONDS))
+        server.takeRequest(5, TimeUnit.SECONDS) // kuras POST create streaming
+        val cancelResult = repository.cancelResponse(seenId!!)
+        assertTrue(cancelResult.toString(), cancelResult is AppResult.Success)
+        job.cancel()
+        job.join()
+        val cancelRequest = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertTrue(cancelRequest.path.toString(), cancelRequest.path!!.contains("/v1/responses/resp_c1/cancel"))
+    }
+
+    @Test
+    fun responseStreamErrorWithoutDoneBecomesFailed() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "text/event-stream; charset=utf-8")
+                .setBody(
+                    """data: {"type":"response.output_text.delta","id":"resp_e1","delta":"Ha","created_at":1790000000,"model":"pinned"}""" +
+                        "\n\n" +
+                        "event: error\ndata: {\"error\":{\"message\":\"boom\",\"type\":\"server_error\",\"param\":null,\"code\":\"stream_error\"}}\n\n"
+                )
+        )
+        val updates = repository.streamResponse(
+            input = "halo", store = true, maxOutputTokens = null, temperature = null
+        ).toList()
+        assertTrue(updates.toString(), updates.any { it is AppResult.Failure })
+        assertTrue(updates.none { (it as? AppResult.Success)?.value?.status == ResponseRecordStatus.COMPLETED })
+        val records = repository.observeResponses().first()
+        assertEquals(ResponseRecordStatus.FAILED, records.single().status)
+    }
+
+    @Test
+    fun responseSync404MarksExpiredAndSecondSyncSkipsNetwork() = runBlocking {
+        db.responseRecordDao().upsert(
+            ResponseRecordEntity(
+                id = "resp_x1",
+                profileId = "prof-1",
+                credentialId = null,
+                modelId = "pinned",
+                status = ResponseRecordStatus.COMPLETED,
+                inputJson = "\"halo\"",
+                outputText = "Halo!",
+                storedOnServer = true,
+                serverCreatedAt = 1790000000L,
+                expiresAt = 1790003600L,
+                createdAt = 1000L,
+                updatedAt = 1000L
+            )
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(404).setHeader("Content-Type", "application/json")
+                .setBody("""{"error":{"message":"not found","type":"invalid_request_error","param":null,"code":"not_found"}}""")
+        )
+        val first = repository.syncResponse("resp_x1")
+        assertTrue(first.toString(), first is AppResult.Success)
+        assertEquals(ResponseRecordStatus.EXPIRED, (first as AppResult.Success).value.status)
+        assertEquals(1, server.requestCount)
+
+        val second = repository.syncResponse("resp_x1")
+        assertTrue(second.toString(), second is AppResult.Failure)
+        assertEquals("stored", (second as AppResult.Failure).error.param)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun responseStoreFalseSyncRejectedLocally() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
+                .setBody(responseJson(id = "resp_ns1"))
+        )
+        val created = repository.createResponse(
+            input = "halo", store = false, maxOutputTokens = null, temperature = null
+        )
+        assertTrue(created is AppResult.Success)
+        assertTrue(!(created as AppResult.Success).value.storedOnServer)
+        server.takeRequest(5, TimeUnit.SECONDS)
+        val sync = repository.syncResponse("resp_ns1")
+        assertTrue(sync is AppResult.Failure)
+        assertEquals("stored", (sync as AppResult.Failure).error.param)
+        val cancel = repository.cancelResponse("resp_ns1")
+        assertTrue(cancel is AppResult.Failure)
+        assertEquals("stored", (cancel as AppResult.Failure).error.param)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun responseFailedZeroUsageTreatedAsUnavailable() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
+                .setBody(
+                    responseJson(
+                        id = "resp_f1", status = "failed", text = "",
+                        usage = """{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0}"""
+                    )
+                )
+        )
+        val result = repository.createResponse(
+            input = "halo", store = true, maxOutputTokens = null, temperature = null
+        )
+        assertTrue(result is AppResult.Success)
+        val item = (result as AppResult.Success).value
+        assertEquals(ResponseRecordStatus.FAILED, item.status)
+        assertNull(item.promptTokens)
+        assertNull(item.completionTokens)
+        assertNull(item.totalTokens)
     }
 
     @Test

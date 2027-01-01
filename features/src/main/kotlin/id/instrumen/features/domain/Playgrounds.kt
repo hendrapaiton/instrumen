@@ -3,6 +3,7 @@ package id.instrumen.features.domain
 import id.instrumen.core.model.AppResult
 import id.instrumen.core.model.CompletionRunStatus
 import id.instrumen.core.model.LocalFinishReason
+import id.instrumen.core.model.ResponseRecordStatus
 import kotlinx.coroutines.flow.Flow
 import kotlin.math.sqrt
 
@@ -55,6 +56,7 @@ object MetricParser {
  * aktif + kredensial + client per panggilan, lalu menjalankan operasi
  * completions/responses/embeddings/diagnostics.
  */
+@Suppress("TooManyFunctions")
 interface PlaygroundRepository {
 
     /** Muat `/metrics` dari profil aktif dan parse seperlunya (hanya developer mode). */
@@ -77,6 +79,29 @@ interface PlaygroundRepository {
         dimensions: Int?,
         saveHistory: Boolean
     ): AppResult<List<EmbeddingVectorResult>>
+
+    // --- Responses (7b) ---
+
+    fun observeResponses(): Flow<List<ResponseRecordItem>>
+
+    suspend fun createResponse(
+        input: String,
+        store: Boolean,
+        maxOutputTokens: Int?,
+        temperature: Float?
+    ): AppResult<ResponseRecordItem>
+
+    fun streamResponse(
+        input: String,
+        store: Boolean,
+        maxOutputTokens: Int?,
+        temperature: Float?,
+        onRecordId: (String) -> Unit = {}
+    ): Flow<AppResult<ResponseProgress>>
+
+    suspend fun cancelResponse(serverId: String): AppResult<Unit>
+
+    suspend fun syncResponse(serverId: String): AppResult<ResponseRecordItem>
 
     fun observeEmbeddingHistory(): Flow<List<EmbeddingHistoryItem>>
 
@@ -135,6 +160,29 @@ data class EmbeddingHistoryItem(
     val dimensions: Int,
     val norm: Double,
     val createdAt: Long
+)
+
+/** Cermin lokal satu record Responses (`02` §3.10) untuk UI. */
+data class ResponseRecordItem(
+    val id: String,
+    val status: ResponseRecordStatus,
+    val inputText: String,
+    val outputText: String,
+    val modelId: String?,
+    val promptTokens: Int?,
+    val completionTokens: Int?,
+    val totalTokens: Int?,
+    val storedOnServer: Boolean,
+    val expiresAt: Long?,
+    val lastSyncedAt: Long?,
+    val isLocallyExpired: Boolean
+)
+
+/** Kemajuan stream Responses; status null sebelum event pertama ber-id. */
+data class ResponseProgress(
+    val serverId: String?,
+    val text: String,
+    val status: ResponseRecordStatus?
 )
 
 /** Parameter satu run completions legacy (`01` §6.6). */
