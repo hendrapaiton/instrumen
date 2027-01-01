@@ -23,6 +23,12 @@ interface CredentialSecretStore {
     ): String?
 
     fun delete(storageKey: String)
+
+    /** Nama file entri yang ada di direktori penyimpanan (untuk pembersihan yatim). */
+    fun listEntryFiles(): List<String>
+
+    /** Hapus semua entri (untuk hapus-semua-data). */
+    fun deleteAllEntries()
 }
 
 /**

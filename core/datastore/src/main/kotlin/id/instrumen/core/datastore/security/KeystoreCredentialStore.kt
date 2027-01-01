@@ -66,6 +66,13 @@ class KeystoreCredentialStore(
         entryFile(storageKey).delete()
     }
 
+    override fun listEntryFiles(): List<String> =
+        directory.listFiles()?.map { it.name } ?: emptyList()
+
+    override fun deleteAllEntries() {
+        directory.listFiles()?.forEach { it.delete() }
+    }
+
     private fun entryFile(storageKey: String): File =
         File(directory, CredentialFileNames.fileNameFor(storageKey))
 
