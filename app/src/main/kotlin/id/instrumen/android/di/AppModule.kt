@@ -31,6 +31,7 @@ import id.instrumen.features.domain.TestConnectionUseCase
 import id.instrumen.features.presentation.ChatViewModel
 import id.instrumen.features.presentation.ConnectionsViewModel
 import id.instrumen.features.presentation.ModelsViewModel
+import id.instrumen.features.presentation.PlaygroundViewModel
 import id.instrumen.features.presentation.SettingsViewModel
 import org.koin.androidx.viewmodel.dsl.viewModel
 import org.koin.dsl.module
@@ -107,4 +108,5 @@ val repositoryModule = module {
     viewModel { ChatViewModel(get(), get(), get()) }
     viewModel { ModelsViewModel(get(), get(), get()) }
     viewModel { SettingsViewModel(get(), get()) }
+    viewModel { PlaygroundViewModel(get(), get(), get()) }
 }
