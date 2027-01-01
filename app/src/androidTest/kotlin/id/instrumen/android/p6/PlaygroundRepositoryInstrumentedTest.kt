@@ -22,6 +22,7 @@ import id.instrumen.core.model.CredentialKind
 import id.instrumen.core.model.ResponseRecordStatus
 import id.instrumen.features.domain.CompletionParams
 import id.instrumen.features.domain.SamplingParams
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -470,6 +471,99 @@ class PlaygroundRepositoryInstrumentedTest {
         assertNull(item.promptTokens)
         assertNull(item.completionTokens)
         assertNull(item.totalTokens)
+    }
+
+    @Test
+    fun responseStoreFalseCancelWhileStreamingCallsEndpoint() = runBlocking {
+        val slowDelta = """data: {"type":"response.output_text.delta","id":"resp_ns_live","delta":"x","created_at":1790000000,"model":"pinned"}""" + "\n\n"
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "text/event-stream; charset=utf-8")
+                .setBody(slowDelta.repeat(50) + "data: [DONE]\n\n")
+                .throttleBody(8, 40, TimeUnit.MILLISECONDS)
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
+                .setBody(responseJson(id = "resp_ns_live", status = "cancelled", text = "x"))
+        )
+        val idLatch = java.util.concurrent.CountDownLatch(1)
+        var seenId: String? = null
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            repository.streamResponse(
+                input = "halo", store = false, maxOutputTokens = null, temperature = null,
+                onRecordId = { seenId = it; idLatch.countDown() }
+            ).toList()
+        }
+        assertTrue(idLatch.await(10, TimeUnit.SECONDS))
+        val cancelResult = repository.cancelResponse(seenId!!)
+        assertTrue(cancelResult.toString(), cancelResult is AppResult.Success)
+        job.cancel()
+        job.join()
+        server.takeRequest(5, TimeUnit.SECONDS) // kuras POST create streaming
+        val cancelRequest = server.takeRequest(10, TimeUnit.SECONDS)!!
+        assertTrue(cancelRequest.path.toString(), cancelRequest.path!!.contains("/v1/responses/resp_ns_live/cancel"))
+    }
+
+    @Test
+    fun completionStopPersistsPartialAsCancelled() = runBlocking {
+        val chunk = """data: {"id":"chatcmpl-stop","object":"text_completion.chunk","created":1,"model":"pinned","choices":[{"index":0,"text":"sebagian","finish_reason":null}]}""" + "\n\n"
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "text/event-stream; charset=utf-8")
+                .setBody(chunk.repeat(40) + "data: [DONE]\n\n")
+                .throttleBody(8, 40, TimeUnit.MILLISECONDS)
+        )
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            repository.streamCompletion(params(stream = true, saveHistory = true)).toList()
+        }
+        kotlinx.coroutines.delay(1_500)
+        job.cancel()
+        job.join()
+        val runs = repository.observeCompletionRuns().first()
+        assertEquals(1, runs.size)
+        assertEquals(CompletionRunStatus.CANCELLED, runs.single().status)
+        assertTrue(runs.single().outputText.isNotBlank())
+    }
+
+    @Test
+    fun responseSyncOtherProfileRejectedLocally() = runBlocking {
+        db.responseRecordDao().upsert(
+            ResponseRecordEntity(
+                id = "resp_other",
+                profileId = "prof-1",
+                credentialId = null,
+                modelId = "pinned",
+                status = ResponseRecordStatus.COMPLETED,
+                inputJson = "\"halo\"",
+                outputText = "Halo!",
+                storedOnServer = true,
+                serverCreatedAt = 1790000000L,
+                expiresAt = 1790003600L,
+                createdAt = 1000L,
+                updatedAt = 1000L
+            )
+        )
+        db.serverProfileDao().upsert(
+            ServerProfileEntity(
+                id = "prof-2",
+                name = "Lain",
+                chatBaseUrl = server.url("/").toString().trimEnd('/'),
+                createdAt = 1000L,
+                updatedAt = 1000L
+            )
+        )
+        val settingsDataStore = SettingsDataStore(
+            androidx.test.core.app.ApplicationProvider.getApplicationContext()
+        )
+        settingsDataStore.setActiveProfileId("prof-2")
+        val sync = repository.syncResponse("resp_other")
+        assertTrue(sync.toString(), sync is AppResult.Failure)
+        assertEquals("profile", (sync as AppResult.Failure).error.param)
+        assertEquals(0, server.requestCount)
+        val cancel = repository.cancelResponse("resp_other")
+        assertTrue(cancel is AppResult.Failure)
+        assertEquals("profile", (cancel as AppResult.Failure).error.param)
+        assertEquals(0, server.requestCount)
     }
 
     @Test

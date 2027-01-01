@@ -164,15 +164,17 @@ class AppPlaygroundRepository(
             throw cancelledException
         } finally {
             if (params.saveHistory) {
-                persistStreamRun(
-                    profile.id, params, request,
-                    StreamRunOutcome(
-                        outputText = text.toString(),
-                        finishReason = finishReason,
-                        cancelled = cancelled,
-                        failed = streamFailure != null
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    persistStreamRun(
+                        profile.id, params, request,
+                        StreamRunOutcome(
+                            outputText = text.toString(),
+                            finishReason = finishReason,
+                            cancelled = cancelled,
+                            failed = streamFailure != null
+                        )
                     )
-                )
+                }
             }
         }
         streamFailure?.let { emit(it) }
@@ -313,17 +315,50 @@ class AppPlaygroundRepository(
             throw cancelledException
         } finally {
             if (cancelled || failure != null) {
-                session.finalizeInterrupted(cancelled = cancelled, error = failure?.error)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    session.finalizeInterrupted(cancelled = cancelled, error = failure?.error)
+                }
             }
         }
         failure?.let { emit(it) }
     }
 
+    /**
+     * Guard lokal sebelum sync/cancel: cegah menembak profil yang salah dan
+     * menimpa cermin lokal yang benar. Cancel tetap diizinkan untuk record
+     * `store=false` yang masih berjalan (kontrak: masih bisa di-cancel).
+     */
+    private suspend fun recordActionFailure(
+        local: ResponseRecordEntity,
+        forCancel: Boolean
+    ): AppResult.Failure? {
+        val activeProfileId = settingsDataStore.settings.first().activeProfileId
+        val otherProfile = local.profileId != null && activeProfileId != null &&
+            local.profileId != activeProfileId
+        return when {
+            otherProfile -> AppResult.Failure(
+                AppError(
+                    kind = AppError.Kind.VALIDATION,
+                    message = "Record milik profil lain",
+                    param = "profile",
+                    errorCode = "invalid_value"
+                )
+            )
+            forCancel && local.status == ResponseRecordStatus.EXPIRED -> storedFailure()
+            forCancel && !local.storedOnServer &&
+                local.status != ResponseRecordStatus.IN_PROGRESS -> storedFailure()
+            !forCancel && (!local.storedOnServer || local.status == ResponseRecordStatus.EXPIRED ||
+                local.isLocallyExpired(clock.nowMillis() / MILLIS_PER_SECOND)) -> storedFailure()
+            else -> null
+        }
+    }
+
     override suspend fun cancelResponse(serverId: String): AppResult<Unit> {
         val local = database.responseRecordDao().getById(serverId)
+        val guard = local?.let { recordActionFailure(it, forCancel = true) }
         return when {
             local == null -> failure("Record lokal tidak ditemukan", "not_found")
-            !local.storedOnServer || local.status == ResponseRecordStatus.EXPIRED -> storedFailure()
+            guard != null -> guard
             else -> executeCancel(serverId, local)
         }
     }
@@ -359,10 +394,10 @@ class AppPlaygroundRepository(
 
     override suspend fun syncResponse(serverId: String): AppResult<ResponseRecordItem> {
         val local = database.responseRecordDao().getById(serverId)
+        val guard = local?.let { recordActionFailure(it, forCancel = false) }
         return when {
             local == null -> failure("Record lokal tidak ditemukan", "not_found")
-            !local.storedOnServer || local.status == ResponseRecordStatus.EXPIRED ||
-                local.isLocallyExpired(clock.nowMillis() / MILLIS_PER_SECOND) -> storedFailure()
+            guard != null -> guard
             else -> executeSync(serverId, local)
         }
     }

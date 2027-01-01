@@ -115,6 +115,7 @@ enum class EmbeddingEncoding { FLOAT, BASE64 }
 fun cosineSimilarity(a: FloatArray, b: FloatArray): Double? {
     val invalid = a.size != b.size || a.isEmpty() ||
         a.any { !it.isFinite() } || b.any { !it.isFinite() }
+    if (invalid) return null
     var dot = 0.0
     var normA = 0.0
     var normB = 0.0

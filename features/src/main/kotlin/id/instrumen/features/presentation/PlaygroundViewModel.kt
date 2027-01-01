@@ -268,6 +268,7 @@ class PlaygroundViewModel(
         )
         activeJob = viewModelScope.launch {
             mutableState.update { it.copy(completionRunning = true, completionError = null, completionOutput = "") }
+            try {
             if (params.stream) {
                 repository.streamCompletion(params).collect { update ->
                     when (update) {
@@ -287,7 +288,9 @@ class PlaygroundViewModel(
                     }
                 }
             }
-            mutableState.update { it.copy(completionRunning = false) }
+            } finally {
+                mutableState.update { it.copy(completionRunning = false) }
+            }
         }
     }
 
@@ -303,6 +306,7 @@ class PlaygroundViewModel(
                     responsesServerId = null, responsesStatus = null
                 )
             }
+            try {
             if (state.responsesStream) {
                 repository.streamResponse(
                     input = state.responsesInput,
@@ -340,7 +344,9 @@ class PlaygroundViewModel(
                     }
                 }
             }
-            mutableState.update { it.copy(responsesRunning = false) }
+            } finally {
+                mutableState.update { it.copy(responsesRunning = false) }
+            }
         }
     }
 
@@ -381,6 +387,7 @@ class PlaygroundViewModel(
             mutableState.update { it.copy(embeddingsRunning = true, embeddingsError = null, cosine = null) }
             cosineVectorA = null
             cosineVectorB = null
+            try {
             when (val result = repository.createEmbeddings(
                 inputs = inputs,
                 format = state.embeddingFormat,
@@ -396,7 +403,9 @@ class PlaygroundViewModel(
                 }
                 is AppResult.Failure -> mutableState.update { it.copy(embeddingsError = result.error.message) }
             }
-            mutableState.update { it.copy(embeddingsRunning = false) }
+            } finally {
+                mutableState.update { it.copy(embeddingsRunning = false) }
+            }
         }
     }
 

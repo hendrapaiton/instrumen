@@ -261,7 +261,8 @@ private fun ResponseRecordCard(
                 ) { Text("Sync") }
                 OutlinedButton(
                     onClick = { viewModel.onAction(PlaygroundUiAction.ResponsesCancel(record.id)) },
-                    enabled = record.storedOnServer
+                    enabled = record.storedOnServer ||
+                        record.status == id.instrumen.core.model.ResponseRecordStatus.IN_PROGRESS
                 ) { Text("Cancel") }
             }
         }

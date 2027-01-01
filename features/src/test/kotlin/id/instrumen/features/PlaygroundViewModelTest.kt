@@ -108,10 +108,13 @@ private class FakePgRepository : PlaygroundRepository {
         )
     }
 
+    var hangCompletionStream = false
+
     override fun streamCompletion(params: CompletionParams): Flow<AppResult<CompletionProgress>> = flow {
         lastCompletionParams = params
         try {
             streamProgress.forEach { emit(AppResult.Success(it)) }
+            if (hangCompletionStream) kotlinx.coroutines.awaitCancellation()
         } finally {
             events += "completion-stream-cancelled"
         }
@@ -232,6 +235,28 @@ class PlaygroundViewModelTest {
         assertEquals("Halo", vm.uiState.value.completionOutput)
         assertFalse(vm.uiState.value.completionRunning)
         assertEquals(listOf("halo"), repository.lastCompletionParams?.promptLines)
+    }
+
+    @Test
+    fun completionStopClearsRunningFlag() = runTest(dispatcher) {
+        val repository = FakePgRepository().apply {
+            streamProgress = listOf(CompletionProgress("sebagian", finished = false))
+            hangCompletionStream = true
+        }
+        val profiles = FakePgProfileStore().apply {
+            this.profiles.value = listOf(profile(embedBaseUrl = null))
+            activeId.value = "prof-1"
+        }
+        val vm = viewModel(profiles, repository)
+        advanceUntilIdle()
+        vm.onAction(PlaygroundUiAction.CompletionInputChanged("halo"))
+        vm.onAction(PlaygroundUiAction.CompletionRun)
+        testScheduler.runCurrent()
+        assertTrue(vm.uiState.value.completionRunning)
+
+        vm.onAction(PlaygroundUiAction.CompletionStop)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.completionRunning)
     }
 
     @Test

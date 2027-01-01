@@ -36,6 +36,7 @@ class CosineTest {
     @Test
     fun dimensionMismatchIsUndefined() {
         assertNull(cosineSimilarity(floatArrayOf(1f, 2f), floatArrayOf(1f, 2f, 3f)))
+        assertNull(cosineSimilarity(floatArrayOf(1f, 2f, 3f), floatArrayOf(1f, 2f)))
     }
 
     @Test
