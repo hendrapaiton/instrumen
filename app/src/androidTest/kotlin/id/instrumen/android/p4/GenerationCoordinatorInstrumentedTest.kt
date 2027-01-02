@@ -337,6 +337,35 @@ class GenerationCoordinatorInstrumentedTest {
     }
 
     @Test
+    fun tenThousandChunkStreamAccumulatesCorrectly() = runBlocking {
+        seed()
+        val chunkCount = 10_000
+        val frame = """data: {"id":"chatcmpl-big","object":"chat.completion.chunk","created":1,"model":"pinned","choices":[{"index":0,"delta":{"content":"a"},"finish_reason":null}]}""" + "\n\n"
+        val body = frame.repeat(chunkCount) +
+            """data: {"id":"chatcmpl-big","object":"chat.completion.chunk","created":1,"model":"pinned","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}""" +
+            "\n\n" +
+            """data: {"id":"chatcmpl-big","object":"chat.completion.chunk","created":1,"model":"pinned","choices":[],"usage":{"prompt_tokens":8,"completion_tokens":10000,"total_tokens":10008}}""" +
+            "\n\n" +
+            "data: [DONE]\n\n"
+        server.enqueue(sse(body))
+        val startedAt = System.nanoTime()
+        val sent = coordinator.send("conv-1", "prof-1", "stream besar")
+        assertTrue(sent is AppResult.Success)
+        var assistant: MessageEntity? = null
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
+        while (System.nanoTime() < deadline) {
+            assistant = db.messageDao().getByConversation("conv-1").lastOrNull()
+            if (assistant?.status == MessageStatus.COMPLETE) break
+            delay(200)
+        }
+        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+        assertNotNull(assistant)
+        assertEquals(chunkCount, assistant!!.content.length)
+        assertEquals(10008, assistant.totalTokens)
+        assertTrue("stream 10k chunk terlalu lambat: ${elapsedMs}ms", elapsedMs < 60_000)
+    }
+
+    @Test
     fun recoveryMarksStreamingAsInterrupted() = runBlocking {
         seed()
         db.messageDao().insert(
