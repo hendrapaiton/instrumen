@@ -7,6 +7,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import org.junit.runners.BlockJUnit4ClassRunner
 import org.junit.runners.model.FrameworkMethod
@@ -16,6 +19,7 @@ import id.instrumen.android.data.NewCredential
 import id.instrumen.core.database.AppDatabase
 import id.instrumen.core.database.entity.ConversationEntity
 import id.instrumen.core.database.entity.ServerProfileEntity
+import id.instrumen.core.database.entity.ToolDefinitionEntity
 import id.instrumen.core.datastore.SettingsDataStore
 import id.instrumen.core.model.CredentialKind
 import kotlinx.coroutines.runBlocking
@@ -96,6 +100,8 @@ class ChatComposeUiTest {
                 secret = "llm_test_a1b2c3d4." + "A".repeat(43)
             )
         )
+        // Isolasi antar-test: pesan test sebelumnya (cascade) tidak ikut tampil.
+        db.conversationDao().deleteById("conv-ui")
         db.conversationDao().upsert(
             ConversationEntity(
                 id = "conv-ui",
@@ -119,6 +125,112 @@ class ChatComposeUiTest {
                 .setBody(chunk.repeat(30) + "data: [DONE]\n\n")
                 .throttleBody(8, 40, TimeUnit.MILLISECONDS)
         )
+    }
+
+    @Test
+    fun strictEditorRejectsLocalViolation() {
+        try {
+            runStrictEditorScenario()
+        } catch (throwable: Throwable) {
+            if (throwable.hasCause("InputManager")) {
+                Assume.assumeTrue("apksim: InputManager tidak tersedia untuk Compose test", false)
+            }
+            throw throwable
+        }
+    }
+
+    private fun runStrictEditorScenario() {
+        val badSchema = """{"type":"object","properties":{"x":{"type":"string"}},"required":["x"]}"""
+        composeRule.onNodeWithText("Chat").performClick()
+        waitForNode("UI Chat")
+        composeRule.onNodeWithText("Output").performClick()
+        composeRule.onNodeWithText("JSON Schema strict").performClick()
+        composeRule.onNodeWithText("Nama skema").performTextInput("s")
+        composeRule.onNodeWithText("Skema JSON").performTextInput(badSchema)
+        composeRule.onNodeWithText("Simpan output").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText("additionalProperties", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun toolCardSubmitFlowSucceeds() {
+        try {
+            runToolCardScenario()
+        } catch (throwable: Throwable) {
+            if (throwable.hasCause("InputManager")) {
+                Assume.assumeTrue("apksim: InputManager tidak tersedia untuk Compose test", false)
+            }
+            throw throwable
+        }
+    }
+
+    private fun runToolCardScenario() {
+        runBlocking {
+            val db = GlobalContext.get().get<AppDatabase>()
+            val conversation = db.conversationDao().getById("conv-ui")!!
+            db.conversationDao().upsert(
+                conversation.copy(useTools = true, toolChoice = "required")
+            )
+            db.toolDefinitionDao().upsert(
+                ToolDefinitionEntity(
+                    id = "tool-ui-weather",
+                    name = "get_weather",
+                    description = "Cuaca",
+                    parametersJson = """{"type":"object","properties":{"city":{"type":"string"}},""" +
+                        """"required":["city"],"additionalProperties":false}""",
+                    strict = true,
+                    enabled = true,
+                    createdAt = 1000L,
+                    updatedAt = 1000L
+                )
+            )
+        }
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "text/event-stream; charset=utf-8")
+                .setBody(
+                    """data: {"id":"chatcmpl-ui-t","object":"chat.completion.chunk","created":1,"model":"pinned","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_ui_1","type":"function","function":{"name":"get_weather","arguments":""}}]},"finish_reason":null}]}""" +
+                        "\n\n" +
+                        """data: {"id":"chatcmpl-ui-t","object":"chat.completion.chunk","created":1,"model":"pinned","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"city\":\"Jakarta\"}"}}]},"finish_reason":null}]}""" +
+                        "\n\n" +
+                        """data: {"id":"chatcmpl-ui-t","object":"chat.completion.chunk","created":1,"model":"pinned","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}""" +
+                        "\n\n" +
+                        "data: [DONE]\n\n"
+                )
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "text/event-stream; charset=utf-8")
+                .setBody(
+                    """data: {"id":"chatcmpl-ui-2","object":"chat.completion.chunk","created":1,"model":"pinned","choices":[{"index":0,"delta":{"role":"assistant","content":"Panas 30 derajat."},"finish_reason":"stop"}]}""" +
+                        "\n\n" +
+                        "data: [DONE]\n\n"
+                )
+        )
+        composeRule.onNodeWithText("Chat").performClick()
+        waitForNode("UI Chat")
+        composeRule.onNodeWithText("Pesan").performTextInput("cuaca Jakarta?")
+        composeRule.onNodeWithText("Kirim").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("RECEIVED", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("get_weather").assertIsDisplayed()
+        composeRule.onNodeWithText("Hasil tool").performTextInput("""{"temp":30}""")
+        val messagesList = composeRule.onNode(
+            androidx.compose.ui.test.hasScrollAction() and
+                androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText("Kirim hasil"))
+        )
+        messagesList.performScrollToIndex(1)
+        messagesList.performTouchInput { swipeUp() }
+        messagesList.performTouchInput { swipeUp() }
+        composeRule.onNodeWithText("Kirim hasil").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Panas 30 derajat.", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test

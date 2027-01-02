@@ -1,6 +1,6 @@
 # ROADMAP — Aplikasi Android Native Klien Orkestra
 
-> Status: **Fase 0 selesai 2026-12-29. Fase 1–5 selesai 2026-12-30/31 — termasuk smoke E2E AVD ke server nyata dan UI test Compose penuh di AVD (2026-12-31, dua bug nyata diperbaiki: izin INTERNET manifest + binding ViewModel Koin). D4 parser manual (ADR-0004), D7 Flow list — langkah berikutnya Fase 6 (P5)**
+> Status: **Fase 0 selesai 2026-12-29. Fase 1–6 selesai 2026-12-30/31 — termasuk smoke E2E AVD ke server nyata dan UI test Compose penuh di AVD (2026-12-31, dua bug nyata diperbaiki: izin INTERNET manifest + binding ViewModel Koin) serta Fase 6/P5 structured output & tool calling di branch `feat/fase6-p5-structured-output-tools` (gerbang lokal + instrumented AVD 38 test hijau). D4 parser manual (ADR-0004), D7 Flow list — langkah berikutnya Fase 7 (P6)**
 > Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-29 (lihat §2.5–§2.6) · Fase 0 selesai 2026-12-29 (ADR-0003, termasuk D12 simulator Linux) · Keputusan terkunci: D1, D2, D3, D4 (parser SSE manual, ADR-0004), D5, D6, D9, D10 (CLI-only), D11 (SDK 33), D12 (apksim/droidsim di Linux; di Windows AVD API 33 via `verify.ps1`); tersisa D7 (P4)
 > Sinkronisasi server: HEAD repo server `f98b751956a935d0720b3ff3f4184c4d0580f51b` (2026-12-29) — kontrak `docs/01` terverifikasi cocok dengan kode (perubahan sejak `ae3b2648…` murni rename `proctor` → `orkestra`, tanpa perubahan logika); dokumen konteks server yang dibutuhkan sudah disalin ke `docs/architecture/` dan `docs/harness/` di workspace ini sebagai snapshot historis (lihat §2.5–§2.6)
 > Sumber analisa: `docs/00-preparation-architecture.md`, `docs/01-api-contract.md`, `docs/02-room-and-state-design.md`, `docs/03-external-project-roadmap.md`, `docs/04-tech-stack.md`, `docs/README.md`
@@ -633,25 +633,52 @@ atas permintaan pemilik; semua instrumented dibuktikan via apksim CI.*
 
 **Tugas:**
 
-- [ ] Mode output: Text / JSON Object / JSON Schema strict — editor schema + validasi lokal
+- [x] Mode output: Text / JSON Object / JSON Schema strict — editor schema + validasi lokal
       lengkap (additionalProperties, required penuh, tanpa root anyOf/oneOf, ≤5.000 node,
       kedalaman ≤10, enum ≤1.000; schema ≤64 KiB sebagai batas **lokal klien** yang lebih
       ketat — server tidak punya batas byte khusus `response_format`, hanya body global
       256 KiB; batas byte 65.536 server hanya untuk `tools[].parameters`) per `01` §6.5.
-- [ ] Panel Tools: CRUD `tool_definitions` (enabled ≤16), `tool_choice`
+      *Panel Output di layar Chat; validasi memakai `StrictJsonSchemaValidator` yang sudah
+      ada sejak P1 (celahnya diperbaiki: objek `type:"object"` tanpa `properties` kini juga
+      diperiksa) + cek struktural `ChatRequestValidator.validateOutputConfig`.*
+- [x] Panel Tools: CRUD `tool_definitions` (enabled ≤16), `tool_choice`
       (auto/none/required/function), keterangan perilaku aktual server di UI.
-- [ ] `ToolCallDeltaBuilder`: akumulasi argumen per index → validasi JSON akhir →
+      *Mode tool (`required`/function) memaksa `stream=true` (server tidak memancarkan
+      `tool_calls` di non-streaming) dan toggle stream dinonaktifkan di panel Sampling.*
+- [x] `ToolCallDeltaBuilder`: akumulasi argumen per index → validasi JSON akhir →
       `RECEIVED`/`INVALID`; kartu tool call (nama, argumen pretty, status).
-- [ ] Eksekusi hanya persetujuan pengguna; hasil dikirim sebagai pesan `role=tool` +
+      *Akumulator P4 dipertahankan dan kini mempersist baris `tool_calls` (`STREAMING`)
+      selama stream, divalidasi ulang saat finalisasi; kartu menampilkan nama, argumen
+      pretty, chip status, dan editor hasil untuk `RECEIVED`.*
+- [x] Eksekusi hanya persetujuan pengguna; hasil dikirim sebagai pesan `role=tool` +
       `tool_call_id`; **riwayat yang dikirim ulang tidak memuat field `tool_calls`**.
+      *Tidak ada eksekusi otomatis: pengguna mengetik hasil pada kartu → pesan `role=tool`
+      tersimpan transaksional (`tool_calls` → `EXECUTED`, tidak dapat dikirim ulang) →
+      generasi lanjutan sebagai request baru yang disengaja.*
 
 **Gerbang selesai:**
 
-- [ ] Test: tools >16 / schema >64 KiB ditolak lokal; serialisasi `tool_choice` benar;
+- [x] Test: tools >16 / schema >64 KiB ditolak lokal; serialisasi `tool_choice` benar;
       delta argumen terpecah (termasuk multibyte & batas ≤16 byte) tergabung valid;
       argumen invalid + `event: error` → `INVALID` dan tidak dieksekusi.
-- [ ] Body-capture MockWebServer membuktikan request lanjutan bebas field terlarang.
-- [ ] Test UI: editor strict menolak pelanggaran lokal; alur kartu tool → kirim hasil berhasil.
+      *Unit `ChatValidatorTest`/`ValidatorTest` + instrumented
+      `GenerationCoordinatorInstrumentedTest` (tool stream valid, multibyte CJK/emoji,
+      argumen invalid → `INVALID` dan submit ditolak tanpa request tambahan).*
+- [x] Body-capture MockWebServer membuktikan request lanjutan bebas field terlarang.
+      *Test `submitToolResultSendsRoleToolWithoutToolCallsField`: body memuat
+      `role:"tool"` + `tool_call_id`, tanpa substring `"tool_calls"`; submit kedua untuk
+      tool call yang sama ditolak lokal (`param=tool_result`), nol request tambahan.*
+- [x] Test UI: editor strict menolak pelanggaran lokal; alur kartu tool → kirim hasil berhasil.
+      *`ChatComposeUiTest` tambahan di AVD API 33 (editor strict menolak schema tanpa
+      `additionalProperties:false` dengan pesan lokal; kartu tool → isi hasil → kirim →
+      pesan tool + respons lanjutan tampil). Di apksim CI tetap di-ignore terprogram.*
+
+*Bukti Fase 6 (2026-12-31, branch `feat/fase6-p5-structured-output-tools`): gerbang lokal
+hijau per bagian (assemble debug+release, semua unit test, lint, detekt, ktlint) dan suite
+instrumented penuh di AVD API 33: 38 test sukses (1 skipped = smoke server nyata yang butuh
+env server). Desain: `docs/superpowers/specs/2026-12-31-fase6-structured-output-tools-design.md`;
+rencana: `docs/superpowers/plans/2026-12-31-fase6-structured-output-tools.md`. Merge/PR
+menyusul pola fase sebelumnya.*
 
 ### Fase 7 — P6: Completions, Responses, Embeddings, Diagnostics
 
@@ -780,11 +807,14 @@ tanpa URL embed.
    Fase 1, dan Fase 2 selesai — gerbang lokal (`scripts/verify.ps1`) dan CI GitHub hijau;
    Fase 2 ter-merge via PR #1 (`b214f80`) dan checkpoint awalnya adalah tag
    `checkpoint-sebelum-fase2-p1`.**
-4. Lanjut **Fase 6 (P5)** — Structured output & tool calling. D4 (SSE) sudah diputuskan di
-   Fase 2: parser manual (ADR-0004); D7 diputuskan di P4: Flow list.
-   **Status 2026-12-31: Fase 3 (P2), Fase 4 (P3), dan Fase 5 (P4) selesai penuh** — termasuk
-   smoke E2E AVD ke server nyata dan UI test Compose penuh di AVD (PR #6 `03a6264`,
-   PR #8 `99448b7`; smoke/UI dibuktikan 2026-12-31 pada branch `test/avd-e2e-smoke`).
+4. Lanjut **Fase 7 (P6)** — Completions, Responses, Embeddings, Diagnostics (sub-fitur
+   boleh paralel). D4 (SSE) sudah diputuskan di Fase 2: parser manual (ADR-0004);
+   D7 diputuskan di P4: Flow list.
+   **Status 2026-12-31: Fase 3 (P2), Fase 4 (P3), Fase 5 (P4), dan Fase 6 (P5) selesai** —
+   termasuk smoke E2E AVD ke server nyata dan UI test Compose penuh di AVD (PR #6
+   `03a6264`, PR #8 `99448b7`; smoke/UI dibuktikan 2026-12-31 pada branch
+   `test/avd-e2e-smoke`), dan Fase 6 di branch `feat/fase6-p5-structured-output-tools`
+   (gerbang lokal hijau; instrumented AVD 38 test hijau, 1 skipped).
 
 *Dokumen ini adalah rencana kerja bertahap sekaligus catatan bukti tiap fase; setiap
 gerbang yang hijau dicatat di seksi fasenya dengan commit buktinya.*

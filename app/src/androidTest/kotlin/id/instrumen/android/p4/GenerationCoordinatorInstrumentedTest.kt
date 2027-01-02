@@ -13,6 +13,9 @@ import id.instrumen.core.database.AppDatabase
 import id.instrumen.core.database.entity.ConversationEntity
 import id.instrumen.core.database.entity.MessageEntity
 import id.instrumen.core.database.entity.ServerProfileEntity
+import id.instrumen.core.database.entity.ToolDefinitionEntity
+import id.instrumen.core.model.LocalFinishReason
+import id.instrumen.core.model.ToolCallStatus
 import id.instrumen.core.database.repository.MessageFinalizer
 import id.instrumen.core.datastore.security.CredentialMetadataLookup
 import id.instrumen.core.datastore.security.CredentialProvider
@@ -29,6 +32,8 @@ import id.instrumen.features.domain.GenerationPhase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -43,6 +48,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 private class FixedClock(var now: Long = 1_000_000L) : Clock {
@@ -114,7 +120,9 @@ class GenerationCoordinatorInstrumentedTest {
     private suspend fun seed(
         stream: Boolean = true,
         temperature: Float = 1.0f,
-        stopJson: String = "[]"
+        stopJson: String = "[]",
+        toolMode: Boolean = false,
+        responseFormatJson: String? = null
     ): Pair<ServerProfileEntity, ConversationEntity> {
         val profile = ServerProfileEntity(
             id = "prof-1",
@@ -135,11 +143,40 @@ class GenerationCoordinatorInstrumentedTest {
             temperature = temperature,
             stream = stream,
             stopJson = stopJson,
+            useTools = toolMode,
+            toolChoice = if (toolMode) "required" else null,
+            responseFormatJson = responseFormatJson,
             createdAt = 1000L,
             updatedAt = 1000L
         )
         db.conversationDao().upsert(conversation)
+        if (toolMode) {
+            db.toolDefinitionDao().upsert(
+                ToolDefinitionEntity(
+                    id = "tool-weather",
+                    name = "get_weather",
+                    description = "Cuaca kota",
+                    parametersJson = """{"type":"object","properties":{"city":{"type":"string"}},""" +
+                        """"required":["city"],"additionalProperties":false}""",
+                    strict = true,
+                    enabled = true,
+                    createdAt = 1000L,
+                    updatedAt = 1000L
+                )
+            )
+        }
         return profile to conversation
+    }
+
+    private suspend fun awaitLastAssistant(predicate: (MessageEntity) -> Boolean): MessageEntity? {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (System.nanoTime() < deadline) {
+            val last = db.messageDao().getByConversation("conv-1").lastOrNull()
+            if (last != null && predicate(last)) return last
+            delay(50)
+        }
+        return db.messageDao().getByConversation("conv-1").lastOrNull()
+            ?.takeIf { predicate(it) }
     }
 
     private suspend fun awaitSnapshot(
@@ -324,5 +361,197 @@ class GenerationCoordinatorInstrumentedTest {
         }
         assertEquals(MessageStatus.INTERRUPTED, status)
         assertEquals(0, server.requestCount)
+    }
+
+    private fun toolSse(argumentsChunks: List<String>): String {
+        val frames = mutableListOf(
+            """data: {"id":"chatcmpl-t","object":"chat.completion.chunk","created":1,"model":"pinned",""" +
+                """"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,""" +
+                """"id":"call_18f2c1a3b7d","type":"function","function":{"name":"get_weather","arguments":""}}]},""" +
+                """"finish_reason":null}]}"""
+        )
+        argumentsChunks.forEach { chunk ->
+            frames += """data: {"id":"chatcmpl-t","object":"chat.completion.chunk","created":1,"model":"pinned",""" +
+                """"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"$chunk"}}]},""" +
+                """"finish_reason":null}]}"""
+        }
+        frames += """data: {"id":"chatcmpl-t","object":"chat.completion.chunk","created":1,"model":"pinned","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}"""
+        frames += """data: {"id":"chatcmpl-t","object":"chat.completion.chunk","created":1,"model":"pinned","choices":[],"usage":{"prompt_tokens":8,"completion_tokens":4,"total_tokens":12}}"""
+        frames += "data: [DONE]"
+        return frames.joinToString("\n\n") + "\n\n"
+    }
+
+    @Test
+    fun toolStreamArgsAssembledAndReceived() = runBlocking {
+        seed(toolMode = true)
+        server.enqueue(sse(toolSse(listOf("""{\"city\":""", """\"Jakarta\"}"""))))
+        val sent = coordinator.send("conv-1", "prof-1", "cuaca Jakarta?")
+        assertTrue(sent is AppResult.Success)
+        val assistant = awaitLastAssistant { it.status == MessageStatus.COMPLETE }
+        assertNotNull(assistant)
+        assertEquals(LocalFinishReason.TOOL_CALLS, assistant!!.finishReason)
+        val calls = db.toolCallDao().observeByMessage(assistant.id).first()
+        val call = calls.single()
+        assertEquals("call_18f2c1a3b7d", call.id)
+        assertEquals("get_weather", call.toolName)
+        assertEquals("""{"city":"Jakarta"}""", call.argumentsJson)
+        assertTrue(call.argumentsValid)
+        assertEquals(ToolCallStatus.RECEIVED, call.status)
+        assertEquals("tool-weather", call.toolDefinitionId)
+        val recorded = server.takeRequest(5, TimeUnit.SECONDS)!!
+        val body = recorded.body.readUtf8()
+        assertTrue(body, body.contains("\"tool_choice\":\"required\""))
+        assertTrue(body, body.contains("\"tools\""))
+    }
+
+    @Test
+    fun toolStreamMultibyteArgsAssembled() = runBlocking {
+        seed(toolMode = true)
+        val expected = """{"city":"日本語😀"}"""
+        val chunks = listOf(
+            """{\"city\":""", """\"日本""", """語😀\"}"""
+        )
+        server.enqueue(sse(toolSse(chunks)))
+        coordinator.send("conv-1", "prof-1", "cuaca?")
+        val assistant = awaitLastAssistant { it.status == MessageStatus.COMPLETE }
+        val call = db.toolCallDao().observeByMessage(assistant!!.id).first().single()
+        assertEquals(expected, call.argumentsJson)
+        assertTrue(call.argumentsJson, !call.argumentsJson.contains("�"))
+        assertEquals(ToolCallStatus.RECEIVED, call.status)
+    }
+
+    @Test
+    fun toolInvalidArgsBecomeInvalidAndNotSubmittable() = runBlocking {
+        seed(toolMode = true)
+        server.enqueue(sse(toolSse(listOf("""{\"city\":"""))))
+        coordinator.send("conv-1", "prof-1", "cuaca?")
+        val assistant = awaitLastAssistant { it.status == MessageStatus.COMPLETE }
+        val call = db.toolCallDao().observeByMessage(assistant!!.id).first().single()
+        assertEquals(ToolCallStatus.INVALID, call.status)
+        assertTrue(!call.argumentsValid)
+        val attempt = coordinator.submitToolResult("conv-1", "prof-1", call.id, """{"temp":30}""")
+        assertTrue(attempt is AppResult.Failure)
+        assertEquals(1, server.requestCount)
+        assertEquals(
+            2,
+            db.messageDao().getByConversation("conv-1").size
+        )
+    }
+
+    @Test
+    fun submitToolResultSendsRoleToolWithoutToolCallsField() = runBlocking {
+        seed(toolMode = true)
+        server.enqueue(sse(toolSse(listOf("""{\"city\":""", """\"Jakarta\"}"""))))
+        coordinator.send("conv-1", "prof-1", "cuaca Jakarta?")
+        val firstAssistant = awaitLastAssistant { it.status == MessageStatus.COMPLETE }!!
+        server.takeRequest(5, TimeUnit.SECONDS)
+        val call = db.toolCallDao().observeByMessage(firstAssistant.id).first().single()
+        assertEquals(ToolCallStatus.RECEIVED, call.status)
+
+        server.enqueue(
+            sse(
+                """data: {"id":"chatcmpl-2","object":"chat.completion.chunk","created":1,"model":"pinned","choices":[{"index":0,"delta":{"role":"assistant","content":"Panas 30 derajat."},"finish_reason":null}]}""" +
+                    "\n\n" +
+                    """data: {"id":"chatcmpl-2","object":"chat.completion.chunk","created":1,"model":"pinned","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}""" +
+                    "\n\n" +
+                    "data: [DONE]\n\n"
+            )
+        )
+        val submitted = coordinator.submitToolResult("conv-1", "prof-1", call.id, """{"temp":30}""")
+        assertTrue(submitted.toString(), submitted is AppResult.Success)
+        val done = awaitLastAssistant { it.content == "Panas 30 derajat." && it.status == MessageStatus.COMPLETE }
+        assertNotNull(done)
+
+        val followUp = server.takeRequest(5, TimeUnit.SECONDS)!!
+        val body = followUp.body.readUtf8()
+        assertTrue(body, body.contains("\"role\":\"tool\""))
+        assertTrue(body, body.contains("\"tool_call_id\":\"call_18f2c1a3b7d\""))
+        assertTrue("request lanjutan tidak boleh memuat field tool_calls: $body", !body.contains("\"tool_calls\""))
+        val executed = db.toolCallDao().getById(call.id)!!
+        assertEquals(ToolCallStatus.EXECUTED, executed.status)
+        assertEquals("""{"temp":30}""", executed.resultJson)
+    }
+
+    @Test
+    fun submitToolResultTwiceRejectedWithoutExtraRequest() = runBlocking {
+        seed(toolMode = true)
+        server.enqueue(sse(toolSse(listOf("""{\"city\":""", """\"Jakarta\"}"""))))
+        coordinator.send("conv-1", "prof-1", "cuaca Jakarta?")
+        val firstAssistant = awaitLastAssistant { it.status == MessageStatus.COMPLETE }!!
+        val call = db.toolCallDao().observeByMessage(firstAssistant.id).first().single()
+        server.enqueue(
+            sse(
+                """data: {"id":"chatcmpl-3","object":"chat.completion.chunk","created":1,"model":"pinned","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}""" +
+                    "\n\n" +
+                    "data: [DONE]\n\n"
+            )
+        )
+        val first = coordinator.submitToolResult("conv-1", "prof-1", call.id, """{"temp":30}""")
+        assertTrue(first is AppResult.Success)
+        awaitLastAssistant { it.content == "ok" && it.status == MessageStatus.COMPLETE }
+        assertEquals(2, server.requestCount)
+
+        // Job generasi kedua mungkin masih bersih-bersih sesaat; submit yang
+        // sah untuk tool call EXECUTED akhirnya ditolak dengan param tool_result.
+        var second: AppResult<Unit>? = null
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (System.nanoTime() < deadline) {
+            val attempt = coordinator.submitToolResult("conv-1", "prof-1", call.id, """{"temp":31}""")
+            second = attempt
+            if (attempt is AppResult.Failure && attempt.error.param == "tool_result") break
+            delay(100)
+        }
+        assertTrue(second.toString(), second is AppResult.Failure)
+        assertEquals("tool_result", (second as AppResult.Failure).error.param)
+        assertEquals(2, server.requestCount)
+        assertEquals(
+            1,
+            db.messageDao().getByConversation("conv-1").count { it.role == MessageRole.TOOL }
+        )
+    }
+
+    @Test
+    fun submitToolResultConcurrentDoubleTapProducesSingleToolMessage() = runBlocking {
+        seed(toolMode = true)
+        server.enqueue(sse(toolSse(listOf("""{\"city\":""", """\"Jakarta\"}"""))))
+        coordinator.send("conv-1", "prof-1", "cuaca Jakarta?")
+        val firstAssistant = awaitLastAssistant { it.status == MessageStatus.COMPLETE }!!
+        val call = db.toolCallDao().observeByMessage(firstAssistant.id).first().single()
+        server.enqueue(
+            sse(
+                """data: {"id":"chatcmpl-4","object":"chat.completion.chunk","created":1,"model":"pinned","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}""" +
+                    "\n\n" +
+                    "data: [DONE]\n\n"
+            )
+        )
+        val barrier = CountDownLatch(1)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val first = scope.async {
+            barrier.await()
+            coordinator.submitToolResult("conv-1", "prof-1", call.id, """{"temp":30}""")
+        }
+        val second = scope.async {
+            barrier.await()
+            coordinator.submitToolResult("conv-1", "prof-1", call.id, """{"temp":30}""")
+        }
+        barrier.countDown()
+        val results = awaitAll(first, second)
+        awaitLastAssistant { it.content == "ok" && it.status == MessageStatus.COMPLETE }
+        assertEquals(results.toString(), 1, results.count { it is AppResult.Success })
+        assertEquals(
+            1,
+            db.messageDao().getByConversation("conv-1").count { it.role == MessageRole.TOOL }
+        )
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun corruptStoredResponseFormatRejectedLocallyWithoutRequest() = runBlocking {
+        seed(responseFormatJson = "bukan-json{{{")
+        val sent = coordinator.send("conv-1", "prof-1", "halo")
+        assertTrue(sent.toString(), sent is AppResult.Failure)
+        assertEquals("response_format", (sent as AppResult.Failure).error.param)
+        assertEquals(0, server.requestCount)
+        assertTrue(db.messageDao().getByConversation("conv-1").isEmpty())
     }
 }

@@ -107,6 +107,14 @@ class ValidatorTest {
     }
 
     @Test
+    fun rejectsObjectTypeWithoutPropertiesOrAdditionalProperties() {
+        val violations = violations("""{"type":"object","additionalProperties":true}""")
+        assertTrue(violations.toString(), violations.any { it.contains("additionalProperties") })
+        val withoutAdditional = violations("""{"type":"object"}""")
+        assertTrue(withoutAdditional.toString(), withoutAdditional.any { it.contains("additionalProperties") })
+    }
+
+    @Test
     fun acceptsNonObjectRootScalarSchema() {
         assertTrue(violations("""{"type":"string","enum":["a","b"]}""").isEmpty())
         assertEquals(emptyList<String>(), violations("""{"type":"boolean"}"""))

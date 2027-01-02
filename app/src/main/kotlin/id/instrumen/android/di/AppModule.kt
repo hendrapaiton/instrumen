@@ -79,7 +79,7 @@ val repositoryModule = module {
         ApiClientFactory(onQuotaSnapshot = recorder::onSnapshot)
     }
     single<ChatRepository> {
-        AppChatRepository(get(), get(), get())
+        AppChatRepository(get(), get(), get(), get())
     }
     single {
         GenerationDeps(

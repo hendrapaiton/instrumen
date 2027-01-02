@@ -10,9 +10,13 @@ import id.instrumen.features.domain.ChatRepository
 import id.instrumen.features.domain.GenerationController
 import id.instrumen.features.domain.GenerationPhase
 import id.instrumen.features.domain.GenerationSnapshot
+import id.instrumen.features.domain.ChatRequestValidator
+import id.instrumen.features.domain.OutputMode
 import id.instrumen.features.domain.ProfileItem
 import id.instrumen.features.domain.ProfileStore
 import id.instrumen.features.domain.SamplingParams
+import id.instrumen.features.domain.ToolChoiceMode
+import id.instrumen.features.domain.ToolDefinitionItem
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -35,6 +39,14 @@ data class ChatUiState(
     val includeUsage: Boolean = true,
     val generation: GenerationSnapshot? = null,
     val showSamplingPanel: Boolean = false,
+    val showOutputPanel: Boolean = false,
+    val showToolsPanel: Boolean = false,
+    val outputMode: OutputMode = OutputMode.Text,
+    val toolChoice: ToolChoiceMode? = null,
+    val useTools: Boolean = false,
+    val toolDefinitions: List<ToolDefinitionItem> = emptyList(),
+    val toolResultDrafts: Map<String, String> = emptyMap(),
+    val configErrorMessage: String? = null,
     val errorMessage: String? = null,
     val rateLimitSecondsLeft: Int? = null
 ) {
@@ -60,9 +72,22 @@ sealed interface ChatUiAction {
         val stream: Boolean,
         val includeUsage: Boolean
     ) : ChatUiAction
+    data object ToggleOutputPanel : ChatUiAction
+    data object ToggleToolsPanel : ChatUiAction
+    data class UpdateOutputConfig(
+        val outputMode: OutputMode,
+        val toolChoice: ToolChoiceMode?,
+        val useTools: Boolean
+    ) : ChatUiAction
+    data class UpsertToolDefinition(val definition: ToolDefinitionItem) : ChatUiAction
+    data class DeleteToolDefinition(val id: String) : ChatUiAction
+    data class SetToolEnabled(val id: String, val enabled: Boolean) : ChatUiAction
+    data class ToolResultDraftChanged(val toolCallId: String, val text: String) : ChatUiAction
+    data class SubmitToolResult(val toolCallId: String) : ChatUiAction
 }
 
 /** ViewModel Chat UDF (`02` §5.1): Room + snapshot coordinator adalah sumber state. */
+@Suppress("TooManyFunctions")
 class ChatViewModel(
     private val profileStore: ProfileStore,
     private val chatRepository: ChatRepository,
@@ -85,6 +110,11 @@ class ChatViewModel(
         viewModelScope.launch {
             profileStore.observeActiveProfileId().collect { activeId ->
                 mutableState.update { it.copy(activeProfileId = activeId) }
+            }
+        }
+        viewModelScope.launch {
+            chatRepository.observeToolDefinitions().collect { definitions ->
+                mutableState.update { it.copy(toolDefinitions = definitions) }
             }
         }
         viewModelScope.launch {
@@ -127,7 +157,10 @@ class ChatViewModel(
                 it.copy(
                     sampling = conversation.sampling,
                     stream = conversation.stream,
-                    includeUsage = conversation.includeUsage
+                    includeUsage = conversation.includeUsage,
+                    outputMode = conversation.outputMode,
+                    toolChoice = conversation.toolChoice,
+                    useTools = conversation.useTools
                 )
             }
         }
@@ -145,29 +178,76 @@ class ChatViewModel(
     }
 
     fun onAction(action: ChatUiAction) {
+        if (handleAuxiliaryAction(action)) return
         when (action) {
             is ChatUiAction.InputChanged -> mutableState.update { it.copy(input = action.text) }
             is ChatUiAction.SelectConversation -> selectConversation(action.conversationId)
             ChatUiAction.CreateConversation -> createConversation()
-            is ChatUiAction.DeleteConversation -> viewModelScope.launch {
-                chatRepository.deleteConversation(action.conversationId)
-                mutableState.update { state ->
-                    if (state.selectedConversationId == action.conversationId) {
-                        state.copy(selectedConversationId = null, messages = emptyList(), generation = null)
-                    } else {
-                        state
-                    }
-                }
-            }
+            is ChatUiAction.DeleteConversation -> deleteConversation(action.conversationId)
             is ChatUiAction.ArchiveConversation -> viewModelScope.launch {
                 chatRepository.archiveConversation(action.conversationId, action.archived)
             }
             ChatUiAction.Send -> sendMessage(mutableState.value.input)
             ChatUiAction.RetryLast -> retryLast()
             ChatUiAction.Stop -> mutableState.value.selectedConversationId?.let(controller::stop)
-            ChatUiAction.ToggleSamplingPanel ->
-                mutableState.update { it.copy(showSamplingPanel = !it.showSamplingPanel) }
             is ChatUiAction.UpdateSampling -> updateSampling(action)
+            is ChatUiAction.UpdateOutputConfig -> updateOutputConfig(action)
+            is ChatUiAction.SubmitToolResult -> submitToolResult(action.toolCallId)
+            else -> Unit
+        }
+    }
+
+    /** Panel toggles + CRUD definisi tool (Fase P5); true bila aksi tertangani di sini. */
+    private fun handleAuxiliaryAction(action: ChatUiAction): Boolean = when (action) {
+        ChatUiAction.ToggleSamplingPanel -> {
+            mutableState.update { it.copy(showSamplingPanel = !it.showSamplingPanel) }
+            true
+        }
+        ChatUiAction.ToggleOutputPanel -> {
+            mutableState.update { it.copy(showOutputPanel = !it.showOutputPanel) }
+            true
+        }
+        ChatUiAction.ToggleToolsPanel -> {
+            mutableState.update { it.copy(showToolsPanel = !it.showToolsPanel) }
+            true
+        }
+        is ChatUiAction.UpsertToolDefinition ->
+            launchConfigCall { chatRepository.upsertToolDefinition(action.definition) }
+        is ChatUiAction.DeleteToolDefinition ->
+            launchConfigCall { chatRepository.deleteToolDefinition(action.id) }
+        is ChatUiAction.SetToolEnabled ->
+            launchConfigCall { chatRepository.setToolEnabled(action.id, action.enabled) }
+        is ChatUiAction.ToolResultDraftChanged -> {
+            mutableState.update {
+                it.copy(toolResultDrafts = it.toolResultDrafts + (action.toolCallId to action.text))
+            }
+            true
+        }
+        else -> false
+    }
+
+    private fun launchConfigCall(call: suspend () -> AppResult<Unit>): Boolean {
+        viewModelScope.launch {
+            when (val result = call()) {
+                is AppResult.Success -> mutableState.update { it.copy(configErrorMessage = null) }
+                is AppResult.Failure -> mutableState.update {
+                    it.copy(configErrorMessage = result.error.message)
+                }
+            }
+        }
+        return true
+    }
+
+    private fun deleteConversation(conversationId: String) {
+        viewModelScope.launch {
+            chatRepository.deleteConversation(conversationId)
+            mutableState.update { state ->
+                if (state.selectedConversationId == conversationId) {
+                    state.copy(selectedConversationId = null, messages = emptyList(), generation = null)
+                } else {
+                    state
+                }
+            }
         }
     }
 
@@ -180,7 +260,10 @@ class ChatViewModel(
                 generation = null,
                 sampling = conversation?.sampling ?: state.sampling,
                 stream = conversation?.stream ?: state.stream,
-                includeUsage = conversation?.includeUsage ?: state.includeUsage
+                includeUsage = conversation?.includeUsage ?: state.includeUsage,
+                outputMode = conversation?.outputMode ?: state.outputMode,
+                toolChoice = conversation?.toolChoice ?: state.toolChoice,
+                useTools = conversation?.useTools ?: state.useTools
             )
         }
     }
@@ -246,6 +329,53 @@ class ChatViewModel(
                 }
                 is AppResult.Failure ->
                     mutableState.update { it.copy(errorMessage = result.error.message) }
+            }
+        }
+    }
+
+    private fun updateOutputConfig(action: ChatUiAction.UpdateOutputConfig) {
+        val enabledTools = mutableState.value.toolDefinitions.filter { it.enabled }
+        val structural = ChatRequestValidator.validateOutputConfig(
+            action.outputMode, action.toolChoice, enabledTools
+        )
+        if (structural is AppResult.Failure) {
+            mutableState.update { it.copy(configErrorMessage = structural.error.message) }
+            return
+        }
+        val conversationId = mutableState.value.selectedConversationId ?: return
+        viewModelScope.launch {
+            when (val result = chatRepository.updateOutputConfig(
+                conversationId, action.outputMode, action.toolChoice, action.useTools
+            )) {
+                is AppResult.Success -> mutableState.update {
+                    it.copy(
+                        outputMode = action.outputMode,
+                        toolChoice = action.toolChoice,
+                        useTools = action.useTools,
+                        configErrorMessage = null
+                    )
+                }
+                is AppResult.Failure -> mutableState.update {
+                    it.copy(configErrorMessage = result.error.message)
+                }
+            }
+        }
+    }
+
+    private fun submitToolResult(toolCallId: String) {
+        val state = mutableState.value
+        val conversationId = state.selectedConversationId ?: return
+        val profileId = state.activeProfileId ?: return
+        val draft = state.toolResultDrafts[toolCallId].orEmpty()
+        viewModelScope.launch {
+            when (val result = controller.submitToolResult(conversationId, profileId, toolCallId, draft)) {
+                is AppResult.Success -> mutableState.update {
+                    it.copy(
+                        toolResultDrafts = it.toolResultDrafts - toolCallId,
+                        errorMessage = null
+                    )
+                }
+                is AppResult.Failure -> handleSendFailure(result.error)
             }
         }
     }

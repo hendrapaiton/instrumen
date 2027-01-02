@@ -70,12 +70,12 @@ object StrictJsonSchemaValidator {
         }
 
         private fun checkObjectSchema(element: JsonObject) {
-            val props = element["properties"] as? JsonObject ?: return
+            val props = element["properties"] as? JsonObject
             val isObjectSchema = (element["type"] as? JsonPrimitive)?.contentOrNull == "object" || props != null
             if (!isObjectSchema) return
-            properties += props.size
+            properties += props?.size ?: 0
             checkAdditionalProperties(element)
-            checkRequired(props, element)
+            if (props != null) checkRequired(props, element)
         }
 
         private fun checkAdditionalProperties(element: JsonObject) {

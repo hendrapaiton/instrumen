@@ -32,7 +32,10 @@ data class ConversationItem(
     val includeUsage: Boolean,
     val createdAt: Long,
     val updatedAt: Long,
-    val archivedAt: Long?
+    val archivedAt: Long?,
+    val outputMode: OutputMode = OutputMode.Text,
+    val toolChoice: ToolChoiceMode? = null,
+    val useTools: Boolean = false
 )
 
 /** Ringkasan tool call pada pesan (`02` §3.7); eksekusi adalah Fase P5. */
@@ -40,7 +43,9 @@ data class ToolCallItem(
     val id: String,
     val toolName: String,
     val argumentsJson: String,
-    val status: ToolCallStatus
+    val status: ToolCallStatus,
+    val resultJson: String? = null,
+    val errorMessage: String? = null
 )
 
 /** Item pesan untuk UI beserta tool call-nya. */
@@ -71,6 +76,7 @@ data class GenerationSnapshot(
 )
 
 /** Repository percakapan/pesan berbasis Room (implementasi di app/data). */
+@Suppress("TooManyFunctions")
 interface ChatRepository {
     fun observeConversations(profileId: String?): Flow<List<ConversationItem>>
     fun observeMessages(conversationId: String): Flow<List<ChatMessageItem>>
@@ -90,6 +96,16 @@ interface ChatRepository {
         stream: Boolean,
         includeUsage: Boolean
     ): AppResult<Unit>
+    suspend fun updateOutputConfig(
+        id: String,
+        outputMode: OutputMode,
+        toolChoice: ToolChoiceMode?,
+        useTools: Boolean
+    ): AppResult<Unit>
+    fun observeToolDefinitions(): Flow<List<ToolDefinitionItem>>
+    suspend fun upsertToolDefinition(definition: ToolDefinitionItem): AppResult<Unit>
+    suspend fun deleteToolDefinition(id: String): AppResult<Unit>
+    suspend fun setToolEnabled(id: String, enabled: Boolean): AppResult<Unit>
 }
 
 /**
@@ -106,12 +122,24 @@ interface GenerationController {
     ): AppResult<Unit>
     fun stop(conversationId: String)
     fun recoverInterrupted()
+
+    /** Kirim hasil tool call yang disetujui pengguna sebagai pesan `role=tool` (Fase P5). */
+    suspend fun submitToolResult(
+        conversationId: String,
+        profileId: String,
+        toolCallId: String,
+        resultJson: String
+    ): AppResult<Unit>
 }
 
 /** Validasi lokal murni sebelum request apa pun dikirim (`02` §5.3). */
 object ChatRequestValidator {
 
     const val MAX_BODY_BYTES = 256 * 1024
+
+    /** Batas lokal klien untuk skema `response_format` (kebijakan lebih ketat dari server). */
+    const val MAX_SCHEMA_BYTES = 64 * 1024
+    const val MAX_ENABLED_TOOLS = 16
     const val MAX_STOP_COUNT = 16
     const val MAX_STOP_BYTES = 256
     const val CHARS_PER_TOKEN = 4
@@ -158,6 +186,34 @@ object ChatRequestValidator {
         } else {
             AppResult.Success(Unit)
         }
+
+    /**
+     * Validasi struktural konfigurasi output/tools sebelum request (`01` §6.5).
+     * Isi skema JSON (parse + aturan strict) divalidasi repository/coordinator
+     * memakai `StrictJsonSchemaValidator` — modul ini tidak bergantung ke jaringan.
+     */
+    fun validateOutputConfig(
+        outputMode: OutputMode,
+        toolChoice: ToolChoiceMode?,
+        enabledTools: List<ToolDefinitionItem>
+    ): AppResult<Unit> {
+        val failure = when {
+            outputMode is OutputMode.JsonSchema && outputMode.name.isBlank() ->
+                invalid("response_format", "Nama skema JSON tidak boleh kosong")
+            outputMode is OutputMode.JsonSchema &&
+                outputMode.schemaJson.toByteArray(Charsets.UTF_8).size > MAX_SCHEMA_BYTES ->
+                invalid("response_format", "Skema JSON melebihi batas lokal 64 KiB")
+            enabledTools.size > MAX_ENABLED_TOOLS ->
+                invalid("tools", "Tool yang diaktifkan maksimal 16")
+            toolChoice is ToolChoiceMode.Function &&
+                enabledTools.none { it.name == toolChoice.name } ->
+                invalid("tool_choice", "Fungsi tool_choice tidak ditemukan pada tool yang diaktifkan")
+            toolChoice?.isToolMode == true && enabledTools.isEmpty() ->
+                invalid("tool_choice", "Mode tool membutuhkan minimal satu tool enabled")
+            else -> null
+        }
+        return failure ?: AppResult.Success(Unit)
+    }
 
     fun validateBodySize(bodyBytes: Int): AppResult<Unit> =
         if (bodyBytes > MAX_BODY_BYTES) {
