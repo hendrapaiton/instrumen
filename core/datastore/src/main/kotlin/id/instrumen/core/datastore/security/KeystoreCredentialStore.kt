@@ -66,6 +66,15 @@ class KeystoreCredentialStore(
         entryFile(storageKey).delete()
     }
 
+    override fun deleteEntryFile(fileName: String): Boolean = runCatching {
+        val target = File(directory, fileName)
+        val canonicalDir = directory.canonicalFile
+        val canonicalTarget = target.canonicalFile
+        // Hanya entri anak langsung di dalam direktori kredensial yang boleh dihapus.
+        // Hapus entri direktori asli (bukan hasil canonical) agar symlink tetap aman.
+        canonicalTarget.parentFile == canonicalDir && target.isFile && target.delete()
+    }.getOrDefault(false)
+
     override fun listEntryFiles(): List<String> =
         directory.listFiles()?.map { it.name } ?: emptyList()
 

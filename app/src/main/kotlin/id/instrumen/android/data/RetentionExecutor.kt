@@ -58,15 +58,18 @@ class RetentionExecutor(
             fileNames = credentialSecretStore.listEntryFiles(),
             storageKeys = credentialDao.allStorageKeys()
         )
+        var orphanFilesDeleted = 0
         orphanFiles.forEach { fileName ->
-            credentialSecretStore.delete(storageKeyOf(fileName))
+            // Hapus nama file hasil listing secara langsung (tanpa sanitasi ulang)
+            // agar nama asing dengan karakter tidak aman tidak meleset ke file lain.
+            if (credentialSecretStore.deleteEntryFile(fileName)) orphanFilesDeleted++
         }
         return RetentionReport(
             responsesDeleted = responsesDeleted,
             usageDeleted = usageDeleted,
             embeddingsDeleted = embeddingsDeleted,
             completionsDeleted = completionsDeleted,
-            orphanFilesDeleted = orphanFiles.size
+            orphanFilesDeleted = orphanFilesDeleted
         )
     }
 
@@ -78,9 +81,6 @@ class RetentionExecutor(
         credentialSecretStore.deleteAllEntries()
         settingsDataStore.resetAll()
     }
-
-    private fun storageKeyOf(fileName: String): String =
-        fileName.removeSuffix(id.instrumen.core.common.CredentialFileNames.FILE_EXTENSION)
 
     private companion object {
         const val MILLIS_PER_SECOND = 1000L

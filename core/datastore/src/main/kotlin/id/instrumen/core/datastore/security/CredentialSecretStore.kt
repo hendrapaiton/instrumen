@@ -27,6 +27,14 @@ interface CredentialSecretStore {
     /** Nama file entri yang ada di direktori penyimpanan (untuk pembersihan yatim). */
     fun listEntryFiles(): List<String>
 
+    /**
+     * Hapus satu file berdasarkan [fileName] persis seperti yang dikembalikan
+     * [listEntryFiles] (tanpa sanitasi ulang). Mengembalikan true bila file
+     * benar-benar ada dan terhapus. Implementasi wajib menolak nama yang
+     * merujuk ke luar direktori penyimpanan (path traversal).
+     */
+    fun deleteEntryFile(fileName: String): Boolean
+
     /** Hapus semua entri (untuk hapus-semua-data). */
     fun deleteAllEntries()
 }

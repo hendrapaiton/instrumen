@@ -44,6 +44,13 @@ class CredentialProviderTest {
 
         override fun listEntryFiles(): List<String> = entries.keys.toList()
 
+        override fun deleteEntryFile(fileName: String): Boolean {
+            val prefix = fileName.removeSuffix(".bin")
+            val existed = entries.keys.any { it.startsWith("$prefix|") }
+            entries.keys.removeAll { it.startsWith("$prefix|") }
+            return existed
+        }
+
         override fun deleteAllEntries() {
             entries.clear()
         }
