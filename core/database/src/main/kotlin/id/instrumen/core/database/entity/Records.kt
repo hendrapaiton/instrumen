@@ -33,7 +33,9 @@ import id.instrumen.core.model.ResponseRecordStatus
     ]
 )
 data class ResponseRecordEntity(
-    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
     @ColumnInfo(name = "profile_id") val profileId: String? = null,
     @ColumnInfo(name = "credential_id") val credentialId: String? = null,
     @ColumnInfo(name = "model_id") val modelId: String,
@@ -75,7 +77,9 @@ data class ResponseRecordEntity(
     ]
 )
 data class EmbeddingRecordEntity(
-    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
     @ColumnInfo(name = "profile_id") val profileId: String? = null,
     @ColumnInfo(name = "credential_id") val credentialId: String? = null,
     @ColumnInfo(name = "model_id") val modelId: String,
@@ -124,7 +128,9 @@ data class EmbeddingRecordEntity(
     indices = [Index(value = ["created_at"], name = "idx_completion_runs_created")]
 )
 data class CompletionRunEntity(
-    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
     @ColumnInfo(name = "profile_id") val profileId: String? = null,
     @ColumnInfo(name = "credential_id") val credentialId: String? = null,
     @ColumnInfo(name = "model_id") val modelId: String,

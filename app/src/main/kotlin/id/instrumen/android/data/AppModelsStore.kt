@@ -76,12 +76,14 @@ class AppModelsStore(
         token: String
     ): AppResult<List<ModelItem>> {
         val credentialId = "profile-${profile.id}"
-        return when (val created = factory.clientFor(
-            baseUrl = profile.chatBaseUrl,
-            credentialId = credentialId,
-            authMode = profile.authMode.name,
-            tokenProvider = AuthTokenProvider { token }
-        )) {
+        return when (
+            val created = factory.clientFor(
+                baseUrl = profile.chatBaseUrl,
+                credentialId = credentialId,
+                authMode = profile.authMode.name,
+                tokenProvider = AuthTokenProvider { token }
+            )
+        ) {
             is AppResult.Failure -> cachedOrFailure(cached, created)
             is AppResult.Success -> when (val fetched = runApi { created.value.models.list() }) {
                 is AppResult.Failure -> cachedOrFailure(cached, fetched)
@@ -123,7 +125,6 @@ class AppModelsStore(
         modelCacheDao.setDefault(profileId, modelId)
         return AppResult.Success(Unit)
     }
-
 }
 
 private const val REFRESH_MIN_INTERVAL_MS = 5 * 60 * 1000L

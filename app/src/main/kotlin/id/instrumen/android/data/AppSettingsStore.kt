@@ -10,7 +10,8 @@ import kotlinx.coroutines.flow.map
 
 /** Adapter [SettingsDataStore] ke domain presentation (`02` §7.3). */
 class AppSettingsStore(
-    private val settingsDataStore: SettingsDataStore
+    private val settingsDataStore: SettingsDataStore,
+    private val retentionExecutor: RetentionExecutor
 ) : SettingsStore {
 
     override fun observeSettings(): Flow<SettingsItem> =
@@ -46,6 +47,9 @@ class AppSettingsStore(
 
     override suspend fun setOnboardingCompleted(completed: Boolean): AppResult<Unit> =
         wrap { settingsDataStore.setOnboardingCompleted(completed) }
+
+    override suspend fun wipeAllData(): AppResult<Unit> =
+        wrap { retentionExecutor.wipeAllData() }
 
     private suspend inline fun wrap(crossinline block: suspend () -> Unit): AppResult<Unit> = runCatching {
         block()

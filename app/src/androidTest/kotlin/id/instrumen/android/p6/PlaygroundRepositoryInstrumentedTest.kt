@@ -8,6 +8,7 @@ import id.instrumen.android.data.CredentialRepository
 import id.instrumen.android.data.NewCredential
 import id.instrumen.core.common.Clock
 import id.instrumen.core.database.AppDatabase
+import id.instrumen.core.database.entity.ResponseRecordEntity
 import id.instrumen.core.database.entity.ServerProfileEntity
 import id.instrumen.core.datastore.SettingsDataStore
 import id.instrumen.core.datastore.security.CredentialMetadataLookup
@@ -15,7 +16,6 @@ import id.instrumen.core.datastore.security.CredentialProvider
 import id.instrumen.core.datastore.security.CredentialRef
 import id.instrumen.core.datastore.security.KeystoreCredentialStore
 import id.instrumen.core.datastore.security.SecureKeyMaterial
-import id.instrumen.core.database.entity.ResponseRecordEntity
 import id.instrumen.core.model.AppResult
 import id.instrumen.core.model.CompletionRunStatus
 import id.instrumen.core.model.CredentialKind
@@ -224,7 +224,8 @@ class PlaygroundRepositoryInstrumentedTest {
         assertTrue(base64Result.toString(), base64Result is AppResult.Success)
         val base64Vectors = (base64Result as AppResult.Success).value
         val cosine = id.instrumen.features.domain.cosineSimilarity(
-            floatVectors[0].vector, base64Vectors[0].vector
+            floatVectors[0].vector,
+            base64Vectors[0].vector
         )
         assertEquals(1.0, cosine!!, 1e-6)
         assertTrue(floatVectors[0].vector.contentEquals(base64Vectors[0].vector))
@@ -310,7 +311,10 @@ class PlaygroundRepositoryInstrumentedTest {
                 .setBody(responseJson())
         )
         val result = repository.createResponse(
-            input = "halo", store = true, maxOutputTokens = null, temperature = null
+            input = "halo",
+            store = true,
+            maxOutputTokens = null,
+            temperature = null
         )
         assertTrue(result.toString(), result is AppResult.Success)
         val item = (result as AppResult.Success).value
@@ -332,7 +336,10 @@ class PlaygroundRepositoryInstrumentedTest {
         )
         var seenId: String? = null
         val updates = repository.streamResponse(
-            input = "halo", store = true, maxOutputTokens = null, temperature = null,
+            input = "halo",
+            store = true,
+            maxOutputTokens = null,
+            temperature = null,
             onRecordId = { seenId = it }
         ).toList()
         assertTrue(updates.toString(), updates.all { it is AppResult.Success })
@@ -363,7 +370,10 @@ class PlaygroundRepositoryInstrumentedTest {
         var seenId: String? = null
         val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             repository.streamResponse(
-                input = "halo", store = true, maxOutputTokens = null, temperature = null,
+                input = "halo",
+                store = true,
+                maxOutputTokens = null,
+                temperature = null,
                 onRecordId = { seenId = it; idLatch.countDown() }
             ).toList()
         }
@@ -389,7 +399,10 @@ class PlaygroundRepositoryInstrumentedTest {
                 )
         )
         val updates = repository.streamResponse(
-            input = "halo", store = true, maxOutputTokens = null, temperature = null
+            input = "halo",
+            store = true,
+            maxOutputTokens = null,
+            temperature = null
         ).toList()
         assertTrue(updates.toString(), updates.any { it is AppResult.Failure })
         assertTrue(updates.none { (it as? AppResult.Success)?.value?.status == ResponseRecordStatus.COMPLETED })
@@ -437,7 +450,10 @@ class PlaygroundRepositoryInstrumentedTest {
                 .setBody(responseJson(id = "resp_ns1"))
         )
         val created = repository.createResponse(
-            input = "halo", store = false, maxOutputTokens = null, temperature = null
+            input = "halo",
+            store = false,
+            maxOutputTokens = null,
+            temperature = null
         )
         assertTrue(created is AppResult.Success)
         assertTrue(!(created as AppResult.Success).value.storedOnServer)
@@ -457,13 +473,18 @@ class PlaygroundRepositoryInstrumentedTest {
             MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
                 .setBody(
                     responseJson(
-                        id = "resp_f1", status = "failed", text = "",
+                        id = "resp_f1",
+                        status = "failed",
+                        text = "",
                         usage = """{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0}"""
                     )
                 )
         )
         val result = repository.createResponse(
-            input = "halo", store = true, maxOutputTokens = null, temperature = null
+            input = "halo",
+            store = true,
+            maxOutputTokens = null,
+            temperature = null
         )
         assertTrue(result is AppResult.Success)
         val item = (result as AppResult.Success).value
@@ -490,7 +511,10 @@ class PlaygroundRepositoryInstrumentedTest {
         var seenId: String? = null
         val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             repository.streamResponse(
-                input = "halo", store = false, maxOutputTokens = null, temperature = null,
+                input = "halo",
+                store = false,
+                maxOutputTokens = null,
+                temperature = null,
                 onRecordId = { seenId = it; idLatch.countDown() }
             ).toList()
         }

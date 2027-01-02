@@ -1,6 +1,7 @@
 package id.instrumen.core.datastore.security
 
 import android.content.Context
+import id.instrumen.core.common.CredentialFileNames
 import java.io.File
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -65,10 +66,24 @@ class KeystoreCredentialStore(
         entryFile(storageKey).delete()
     }
 
-    private fun entryFile(storageKey: String): File {
-        val safeName = storageKey.replace(UNSAFE_FILENAME_CHARS, "_")
-        return File(directory, "$safeName.bin")
+    override fun deleteEntryFile(fileName: String): Boolean = runCatching {
+        val target = File(directory, fileName)
+        val canonicalDir = directory.canonicalFile
+        val canonicalTarget = target.canonicalFile
+        // Hanya entri anak langsung di dalam direktori kredensial yang boleh dihapus.
+        // Hapus entri direktori asli (bukan hasil canonical) agar symlink tetap aman.
+        canonicalTarget.parentFile == canonicalDir && target.isFile && target.delete()
+    }.getOrDefault(false)
+
+    override fun listEntryFiles(): List<String> =
+        directory.listFiles()?.map { it.name } ?: emptyList()
+
+    override fun deleteAllEntries() {
+        directory.listFiles()?.forEach { it.delete() }
     }
+
+    private fun entryFile(storageKey: String): File =
+        File(directory, CredentialFileNames.fileNameFor(storageKey))
 
     private fun aad(
         credentialId: String,
@@ -80,6 +95,5 @@ class KeystoreCredentialStore(
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_LENGTH_BYTES = 12
         const val GCM_TAG_BITS = 128
-        val UNSAFE_FILENAME_CHARS = Regex("[^A-Za-z0-9._-]")
     }
 }

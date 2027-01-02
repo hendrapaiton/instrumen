@@ -29,7 +29,9 @@ import id.instrumen.core.model.ToolCallStatus
     ]
 )
 data class ConversationEntity(
-    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
     @ColumnInfo(name = "profile_id") val profileId: String? = null,
     @ColumnInfo(name = "model_id") val modelId: String,
     @ColumnInfo(name = "title") val title: String,
@@ -72,7 +74,9 @@ data class ConversationEntity(
     ]
 )
 data class MessageEntity(
-    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
     @ColumnInfo(name = "conversation_id") val conversationId: String,
     @ColumnInfo(name = "sequence") val sequence: Int,
     @ColumnInfo(name = "role") val role: MessageRole,
@@ -98,7 +102,9 @@ data class MessageEntity(
     indices = [Index(value = ["name"], name = "idx_tool_definitions_name", unique = true)]
 )
 data class ToolDefinitionEntity(
-    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
     @ColumnInfo(name = "name") val name: String,
     @ColumnInfo(name = "description") val description: String = "",
     @ColumnInfo(name = "parameters_json") val parametersJson: String,
@@ -128,7 +134,9 @@ data class ToolDefinitionEntity(
     indices = [Index(value = ["message_id"], name = "idx_tool_calls_message")]
 )
 data class ToolCallEntity(
-    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
     @ColumnInfo(name = "message_id") val messageId: String,
     @ColumnInfo(name = "tool_definition_id") val toolDefinitionId: String? = null,
     @ColumnInfo(name = "tool_name") val toolName: String,
@@ -177,7 +185,9 @@ data class ToolCallEntity(
     ]
 )
 data class UsageEventEntity(
-    @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
+    @PrimaryKey(autoGenerate = true)
+    @ColumnInfo(name = "id")
+    val id: Long = 0,
     @ColumnInfo(name = "profile_id") val profileId: String? = null,
     @ColumnInfo(name = "credential_id") val credentialId: String? = null,
     @ColumnInfo(name = "conversation_id") val conversationId: String? = null,

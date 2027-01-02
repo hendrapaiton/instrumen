@@ -60,8 +60,12 @@ class AppChatRepository(
                     errorMessage = relation.message.errorMessage,
                     toolCalls = relation.toolCalls.map { call ->
                         ToolCallItem(
-                            call.id, call.toolName, call.argumentsJson, call.status,
-                            resultJson = call.resultJson, errorMessage = call.errorMessage
+                            call.id,
+                            call.toolName,
+                            call.argumentsJson,
+                            call.status,
+                            resultJson = call.resultJson,
+                            errorMessage = call.errorMessage
                         )
                     }
                 )
@@ -253,8 +257,12 @@ class AppChatRepository(
     )
 
     private fun ToolDefinitionEntity.toItem(): ToolDefinitionItem = ToolDefinitionItem(
-        id = id, name = name, description = description,
-        parametersJson = parametersJson, strict = strict, enabled = enabled
+        id = id,
+        name = name,
+        description = description,
+        parametersJson = parametersJson,
+        strict = strict,
+        enabled = enabled
     )
 
     /** Decode persis `response_format_json` memakai serializer (choke-point tunggal di lapisan data). */

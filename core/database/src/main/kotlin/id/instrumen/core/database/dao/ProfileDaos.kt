@@ -86,6 +86,9 @@ interface CredentialDao {
 
     @Query("DELETE FROM credentials WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("SELECT storage_key FROM credentials")
+    suspend fun allStorageKeys(): List<String>
 }
 
 @Dao

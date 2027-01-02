@@ -461,12 +461,14 @@ class GenerationCoordinator(
             return
         }
         val token = (tokenResult as AppResult.Success).value.reveal()
-        when (val created = deps.factory.clientFor(
-            baseUrl = prepared.chatBaseUrl,
-            credentialId = "profile-${prepared.profileId}",
-            authMode = prepared.authMode,
-            tokenProvider = AuthTokenProvider { token }
-        )) {
+        when (
+            val created = deps.factory.clientFor(
+                baseUrl = prepared.chatBaseUrl,
+                credentialId = "profile-${prepared.profileId}",
+                authMode = prepared.authMode,
+                tokenProvider = AuthTokenProvider { token }
+            )
+        ) {
             is AppResult.Failure -> finalize(
                 FinalizeParams(prepared, "", null, null, emptyMap(), MessageStatus.ERROR, created.error)
             )
@@ -506,7 +508,9 @@ class GenerationCoordinator(
                         val now = deps.clock.nowMillis()
                         if (now - lastPersistAt >= PERSIST_THROTTLE_MS) {
                             deps.database.messageDao().appendContent(
-                                prepared.assistantMessageId, accumulator.text.toString(), now
+                                prepared.assistantMessageId,
+                                accumulator.text.toString(),
+                                now
                             )
                             persistStreamingTools(prepared, accumulator, now)
                             lastPersistAt = now
@@ -547,17 +551,32 @@ class GenerationCoordinator(
     ) {
         val params = when {
             timedOut -> FinalizeParams(
-                prepared, accumulator.text.toString(), accumulator.remoteId, accumulator.usage,
-                accumulator.toolsSnapshot(), MessageStatus.ERROR,
+                prepared,
+                accumulator.text.toString(),
+                accumulator.remoteId,
+                accumulator.usage,
+                accumulator.toolsSnapshot(),
+                MessageStatus.ERROR,
                 AppError(kind = AppError.Kind.TIMEOUT, message = "generation timeout", errorCode = "watchdog_timeout")
             )
             streamError != null -> FinalizeParams(
-                prepared, accumulator.text.toString(), accumulator.remoteId, accumulator.usage,
-                accumulator.toolsSnapshot(), MessageStatus.ERROR, streamError
+                prepared,
+                accumulator.text.toString(),
+                accumulator.remoteId,
+                accumulator.usage,
+                accumulator.toolsSnapshot(),
+                MessageStatus.ERROR,
+                streamError
             )
             else -> FinalizeParams(
-                prepared, accumulator.text.toString(), accumulator.remoteId, accumulator.usage,
-                accumulator.toolsSnapshot(), MessageStatus.COMPLETE, null, accumulator.finishReason
+                prepared,
+                accumulator.text.toString(),
+                accumulator.remoteId,
+                accumulator.usage,
+                accumulator.toolsSnapshot(),
+                MessageStatus.COMPLETE,
+                null,
+                accumulator.finishReason
             )
         }
         finalize(params)
@@ -806,8 +825,12 @@ private fun buildToolChoice(mode: ToolChoiceMode?, tools: List<ToolDto>?): ToolC
     }
 
 private fun ToolDefinitionEntity.toItem(): ToolDefinitionItem = ToolDefinitionItem(
-    id = id, name = name, description = description,
-    parametersJson = parametersJson, strict = strict, enabled = enabled
+    id = id,
+    name = name,
+    description = description,
+    parametersJson = parametersJson,
+    strict = strict,
+    enabled = enabled
 )
 
 private fun ConversationEntity.toSampling(): SamplingParams = SamplingParams(

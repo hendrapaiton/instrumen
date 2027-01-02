@@ -108,8 +108,13 @@ class CredentialInstrumentedTest {
         assertEquals(listOf(saved.id), rows.map { it.id })
         val stringValues = rows.flatMap { row ->
             listOfNotNull(
-                row.id, row.profileId, row.kind.name, row.label,
-                row.keyPrefix, row.status.name, row.storageKey
+                row.id,
+                row.profileId,
+                row.kind.name,
+                row.label,
+                row.keyPrefix,
+                row.status.name,
+                row.storageKey
             )
         }
         assertTrue(stringValues.none { it.contains(secret) })

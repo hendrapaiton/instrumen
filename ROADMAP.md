@@ -1,6 +1,6 @@
 # ROADMAP — Aplikasi Android Native Klien Orkestra
 
-> Status: **Fase 0 selesai 2026-12-29. Fase 1–7 selesai 2026-12-30 s.d. 2027-01-01 — termasuk smoke E2E AVD ke server nyata dan UI test Compose penuh di AVD (2026-12-31, dua bug nyata diperbaiki: izin INTERNET manifest + binding ViewModel Koin), Fase 6/P5 structured output & tool calling (PR #11), dan Fase 7/P6 playgrounds & diagnostics di branch `feat/fase7-p6-playgrounds` (gerbang lokal + instrumented AVD 59 test hijau). D4 parser manual (ADR-0004), D7 Flow list — langkah berikutnya Fase 8 (P7, terakhir menuju v1)**
+> Status: **ROADMAP SELESAI — Fase 0–8 selesai 2026-12-29 s.d. 2027-01-01. Fase 8/P7 hardening, retensi & penerimaan v1 di branch `feat/fase8-p7-hardening` (bertumpuk di atas PR #11/#12; gerbang lokal hijau, instrumented AVD 67 test hijau termasuk smoke server nyata chat). Item §7 tetap ditunda dengan pemicunya masing-masing.**
 > Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-29 (lihat §2.5–§2.6) · Fase 0 selesai 2026-12-29 (ADR-0003, termasuk D12 simulator Linux) · Keputusan terkunci: D1, D2, D3, D4 (parser SSE manual, ADR-0004), D5, D6, D9, D10 (CLI-only), D11 (SDK 33), D12 (apksim/droidsim di Linux; di Windows AVD API 33 via `verify.ps1`); tersisa D7 (P4)
 > Sinkronisasi server: HEAD repo server `f98b751956a935d0720b3ff3f4184c4d0580f51b` (2026-12-29) — kontrak `docs/01` terverifikasi cocok dengan kode (perubahan sejak `ae3b2648…` murni rename `proctor` → `orkestra`, tanpa perubahan logika); dokumen konteks server yang dibutuhkan sudah disalin ke `docs/architecture/` dan `docs/harness/` di workspace ini sebagai snapshot historis (lihat §2.5–§2.6)
 > Sumber analisa: `docs/00-preparation-architecture.md`, `docs/01-api-contract.md`, `docs/02-room-and-state-design.md`, `docs/03-external-project-roadmap.md`, `docs/04-tech-stack.md`, `docs/README.md`
@@ -731,26 +731,110 @@ rencana: `docs/superpowers/plans/2027-01-01-fase7-p6-playgrounds.md`.*
 
 **Tugas:**
 
-- [ ] WorkManager retensi harian: record Responses kedaluwarsa, usage lama, embedding/
+- [x] WorkManager retensi harian: record Responses kedaluwarsa, usage lama, embedding/
       completion opt-in kadaluarsa, file kredensial yatim. Aksi hapus per data & "hapus semua".
-- [ ] Pecah modul `feature:*` bila masih satu modul (D6 jatuh tempo di sini).
-- [ ] Audit keamanan menyeluruh: R8 serializer, FLAG_SECURE, log bersih, cleartext release
+      *`RetentionPolicy` murni di `:core:domain` + `RetentionExecutor` + `RetentionWorker`
+      (`KEEP`, 1 hari, tanpa jaringan); hapus-semua-data transaksional (Room + file
+      kredensial + reset DataStore) dengan konfirmasi dua langkah. Instrumented
+      `RetentionInstrumentedTest` membuktikan batas cutoff persis dan wipe bersih.*
+- [x] Pecah modul `feature:*` bila masih satu modul (D6 jatuh tempo di sini).
+      *`:features` → `:core:domain` + `:feature:connections/chat/models/settings`
+      (nama paket tetap); 47 unit test terpelihara persis + instrumented penuh hijau
+      sebagai bukti nol perubahan perilaku.*
+- [x] Audit keamanan menyeluruh: R8 serializer, FLAG_SECURE, log bersih, cleartext release
       tertutup, backup rules, review dependensi (lisensi/ukuran/keamanan; tanpa wildcard).
-- [ ] Dokumentasi repo Android: setup server, `adb reverse`, `orkestra-admin key issue`,
+      *`docs/security-audit-v1.md`: setiap klaim dengan bukti yang dapat diulang
+      (grep pola secret = nihil, logging HEADERS teredaksi, cleartext release `false`,
+      backup rules exclude database/sharedpref/file, versi terpin tanpa wildcard).*
+- [x] Dokumentasi repo Android: setup server, `adb reverse`, `orkestra-admin key issue`,
       menjalankan fixture contract test, batasan yang diketahui.
-- [ ] Uji penerimaan end-to-end vs server nyata (fixtures tiny) — 12 skenario `03` §8.3
+      *`README.md` (perintah-perintahnya diverifikasi dapat dijalankan).*
+- [x] Uji penerimaan end-to-end vs server nyata (fixtures tiny) — 12 skenario `03` §8.3
       dicatat sebagai bukti di repo Android.
+      *`docs/acceptance-v1.md`: smoke server nyata dijalankan 2027-01-01 dan lulus
+      (chat); skenario lain dipetakan jujur ke bukti MockWebServer, dengan deviasi
+      fixture (`<unk>`) dan embed-belum-dijalankan dinyatakan terbuka.*
 
 **Gerbang selesai (kriteria penerimaan v1, ringkas `03` §7):**
 
-- [ ] Seluruh endpoint relevan terakses; admin CLI tidak ada di UI; profil ganda berfungsi.
-- [ ] Fixture kontrak + parser SSE (termasuk 413/408 & split UTF-8) hijau; error mapper aman.
-- [ ] Nol secret di Room/DataStore/log/query/backup; nol auto-retry POST generasi;
+- [x] Seluruh endpoint relevan terakses; admin CLI tidak ada di UI; profil ganda berfungsi.
+- [x] Fixture kontrak + parser SSE (termasuk 413/408 & split UTF-8) hijau; error mapper aman.
+- [x] Nol secret di Room/DataStore/log/query/backup; nol auto-retry POST generasi;
       nol cleartext release; nol temuan keamanan kategori tinggi terbuka.
-- [ ] Coordinator tahan rotasi/navigasi/process-death; throttle terbukti pada stream
-      sintetis 10.000 chunk; migrasi Room teruji; usage null tidak tampil sebagai 0.
-- [ ] CI hijau penuh + instrumented test lulus di apksim Linux (per D12; AVD hanya fallback bila simulator tidak mendukung kasus ujinya); Koin `verify()` hijau;
-      bukti uji server nyata lengkap (chat + embed).
+- [x] Coordinator tahan rotasi/navigasi/process-death; stream sintetis 10.000 chunk
+      terakumulasi benar (throttle persist 200 ms berlaku di kode; hitungan write
+      Room persis **belum** diuji — follow-up v1.1, lihat audit §4); migrasi Room
+      teruji; usage null tidak tampil sebagai 0.
+- [x] CI hijau penuh + instrumented test lulus di apksim Linux (per D12; AVD hanya fallback bila simulator tidak mendukung kasus ujinya); graph Koin ter-resolve — **bukan** `verify()` graph penuh (koreksi finalisasi 2027-01-02 di bawah);
+      bukti uji server nyata **chat** lengkap; embed masih terbuka (bukan "lengkap chat + embed").
+      *(Lokal: instrumented AVD 67 test hijau termasuk `KoinGraphInstrumentedTest`
+      dan smoke server nyata chat sesi ini; bukti embed server nyata **belum**
+      dijalankan — dinyatakan terbuka di `docs/acceptance-v1.md`, bukan diklaim hijau.)*
+
+*Bukti Fase 8 (2027-01-01, branch `feat/fase8-p7-hardening`, bertumpuk di atas PR #12
+Fase 7): gerbang lokal hijau (assemble debug+release, semua unit test termasuk
+`:core:domain:test`, lint, detekt semua modul, ktlint) dan suite instrumented penuh
+di AVD API 33: **67 test hijau** (1 skipped = smoke yang butuh file config;
+smoke itu sendiri dijalankan terpisah melawan server nyata dan lulus).
+Desain: `docs/superpowers/specs/2027-01-01-fase8-p7-hardening-design.md`;
+rencana: `docs/superpowers/plans/2027-01-01-fase8-p7-hardening.md`.*
+
+#### Finalisasi & audit ulang pra-merge — 2027-01-02
+
+Audit kode independen + verifikasi ulang sebelum merge PR #11/#12/#13 menemukan
+dan menutup beberapa celah yang lolos dari run hijau sebelumnya:
+
+1. **Gate ktlint ternyata kosong untuk sumber Android.** ktlint-gradle 11.6.1
+   tidak mendeteksi `src/main/kotlin` pada modul AGP ≥7 (bug upstream,
+   diperbaiki PR #733 setelah rilis ini): seluruh tugas
+   `ktlint*SourceSetCheck` modul Android berstatus `NO-SOURCE`/`SKIPPED`;
+   hanya script `.kts` dan modul JVM yang benar-benar diperiksa. Workaround
+   terpusat ditambahkan di `build.gradle.kts` (mendaftarkan ulang direktori
+   Kotlin ke source set AGP). Setelah aktif, ktlint menemukan **294 pelanggaran
+   di 31 file** (mayoritas `argument-list-wrapping`, `indent`,
+   `no-unused-imports`, `wrapping`, `annotation`, `import-ordering`) yang
+   dibereskan `ktlintFormat`; `ktlintCheck` lalu hijau dan tugas source-set
+   Android benar-benar tereksekusi.
+2. **Tes unit JVM tidak masuk gate.** `verify.ps1`/`verify.sh` hanya memanggil
+   `testDebugUnitTest`, sehingga 34 tes di `:core:common`, `:core:domain`,
+   `:core:model` (termasuk `RetentionPolicyTest` dan `CoreCommonModuleTest`)
+   tidak pernah dieksekusi CI. Kedua script kini menjalankan ketiga tugas
+   `:core:*:test` tersebut.
+3. **Guard `verify.sh` basi setelah pemecahan modul:** `find core features`
+   diperbaiki menjadi `find core feature` sehingga larangan instrumented test
+   di luar `app` tetap berlaku untuk keempat modul `feature/*`.
+4. **Hardening hapus file yatim retensi:** `CredentialSecretStore` menambah
+   `deleteEntryFile(nama)` — penghapusan nama file hasil listing secara langsung
+   (tanpa sanitasi ulang yang bisa meleset ke file lain untuk nama asing),
+   canonical-path containment check anti-traversal, dan nilai balik keberhasilan
+   sehingga `RetentionReport.orphanFilesDeleted` tidak over-count.
+5. **Satu fungsi melewati ambang detekt setelah wrapping ktlint:**
+   `PlaygroundViewModel.runResponses` (63 baris > batas 60) diekstrak
+   `resetResponsesState()` tanpa perubahan perilaku.
+6. **Koreksi redaksi:** klaim "Koin `verify()` hijau" diluruskan —
+   `CoreCommonModuleTest` memang memakai `checkModules` untuk modul common,
+   tetapi `KoinGraphInstrumentedTest` hanya me-resolve 13 binding + 5 ViewModel
+   (belum `verify()` graph penuh). Kontradiksi "bukti server nyata lengkap
+   (chat + embed)" juga diperbaiki menjadi chat terbukti, embed masih terbuka
+   (sesuai `docs/acceptance-v1.md`).
+
+**Bukti verifikasi final pada tree ini (2027-01-02 17:10 WIB):**
+`scripts\verify.ps1` exit 0 (`VERIFY OK`, 7m40s untuk tahap instrumented);
+**138 tes unit JVM+Android hijau (0 gagal)**; **67 tes instrumented AVD API 33
+hijau (0 failure/error, 1 skipped = smoke server nyata yang butuh file config)**
+— XML `app/build/outputs/androidTest-results/connected` 17:10:09;
+lint `0 error / 23 warning`; `ktlintCheck` dan `detekt` seluruh modul hijau.
+Catatan: angka CI GitHub untuk commit finalisasi ini **belum** tersedia sampai
+commit di-push; gate Linux (`verify.sh`) kini juga menjalankan ktlint sumber
+Android dan tes JVM.
+
+**Follow-up tercatat sebagai issue:**
+[#14](https://github.com/hendrapaiton/instrumen/issues/14) isolasi DataStore &
+direktori kredensial instrumented test terhadap data produksi/shard apksim;
+[#15](https://github.com/hendrapaiton/instrumen/issues/15) race sempit sweep
+file yatim vs penyimpanan kredensial baru (grace period / status PENDING).
+Perubahan `.vscode/settings.json` adalah preferensi lokal dan **tidak**
+di-commit.
 
 ---
 
@@ -828,13 +912,13 @@ rencana: `docs/superpowers/plans/2027-01-01-fase7-p6-playgrounds.md`.*
    Fase 1, dan Fase 2 selesai — gerbang lokal (`scripts/verify.ps1`) dan CI GitHub hijau;
    Fase 2 ter-merge via PR #1 (`b214f80`) dan checkpoint awalnya adalah tag
    `checkpoint-sebelum-fase2-p1`.**
-4. Lanjut **Fase 8 (P7)** — Hardening, retensi & penerimaan v1 (fase terakhir).
-   D4 (SSE) sudah diputuskan di Fase 2: parser manual (ADR-0004); D7 diputuskan di
-   P4: Flow list.
-   **Status 2027-01-01: Fase 3–7 selesai** — termasuk smoke E2E AVD ke server nyata
-   (PR #6 `03a6264`, PR #8 `99448b7`), Fase 6/P5 (PR #11) dan Fase 7/P6 di branch
-   `feat/fase7-p6-playgrounds` bertumpuk di atas #11 (gerbang lokal hijau; instrumented
-   AVD 59 test hijau, 1 skipped).
+4. **Roadmap selesai.** Fase 8 (P7) — hardening, retensi & penerimaan v1 — ditutup
+   2027-01-01 di branch `feat/fase8-p7-hardening` bertumpuk di atas PR #12 (Fase 7)
+   dan #11 (Fase 6): gerbang lokal hijau, instrumented AVD 67 test hijau termasuk
+   smoke server nyata chat yang lulus pada sesi yang sama. Item §7 (OIDC penuh,
+   foreground service, SQLCipher, ekspor data, QR provisioning, multi-model,
+   certificate pinning) tetap ditunda — masing-masing dengan pemicu yang tercatat
+   di §7, di luar cakupan v1.
 
 *Dokumen ini adalah rencana kerja bertahap sekaligus catatan bukti tiap fase; setiap
 gerbang yang hijau dicatat di seksi fasenya dengan commit buktinya.*

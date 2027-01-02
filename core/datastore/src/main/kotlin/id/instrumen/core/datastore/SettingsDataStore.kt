@@ -31,6 +31,7 @@ data class SettingsState(
  * Preferences DataStore untuk data NON-rahasia saja (`02` §7.3).
  * Tidak pernah menyimpan API key/token/header apa pun di sini.
  */
+@Suppress("TooManyFunctions")
 class SettingsDataStore(context: Context) {
 
     private val dataStore: DataStore<Preferences> = context.settingsDataStore
@@ -90,6 +91,11 @@ class SettingsDataStore(context: Context) {
 
     suspend fun setDeveloperMetricsEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.DEVELOPER_METRICS_ENABLED] = enabled }
+    }
+
+    /** Reset seluruh preferensi ke default (hapus-semua-data). */
+    suspend fun resetAll() {
+        dataStore.edit { it.clear() }
     }
 
     private object Keys {

@@ -2,15 +2,16 @@ package id.instrumen.android.di
 
 import id.instrumen.android.data.ApiConnectionTester
 import id.instrumen.android.data.AppChatRepository
-import id.instrumen.android.data.GenerationCoordinator
-import id.instrumen.android.data.GenerationDeps
-import id.instrumen.android.data.QuotaRecorder
 import id.instrumen.android.data.AppCredentialSaver
 import id.instrumen.android.data.AppModelsStore
 import id.instrumen.android.data.AppPlaygroundRepository
 import id.instrumen.android.data.AppProfileStore
 import id.instrumen.android.data.AppSettingsStore
 import id.instrumen.android.data.CredentialRepository
+import id.instrumen.android.data.GenerationCoordinator
+import id.instrumen.android.data.GenerationDeps
+import id.instrumen.android.data.QuotaRecorder
+import id.instrumen.android.data.RetentionExecutor
 import id.instrumen.core.common.Clock
 import id.instrumen.core.datastore.security.CredentialMetadataLookup
 import id.instrumen.core.datastore.security.CredentialProvider
@@ -18,10 +19,10 @@ import id.instrumen.core.datastore.security.CredentialRef
 import id.instrumen.core.network.ApiClientFactory
 import id.instrumen.features.domain.AddApiKeyUseCase
 import id.instrumen.features.domain.ChatRepository
-import id.instrumen.features.domain.GenerationController
 import id.instrumen.features.domain.ConnectionTester
 import id.instrumen.features.domain.CredentialSaver
 import id.instrumen.features.domain.DeleteProfileUseCase
+import id.instrumen.features.domain.GenerationController
 import id.instrumen.features.domain.LoadModelsUseCase
 import id.instrumen.features.domain.ModelsStore
 import id.instrumen.features.domain.PlaygroundRepository
@@ -86,7 +87,14 @@ val repositoryModule = module {
     }
     single {
         GenerationDeps(
-            get(), get(), get(), get(), get(), get(), get(), get()
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+            get()
         )
     }
     single<GenerationController> {
@@ -96,7 +104,10 @@ val repositoryModule = module {
     single<ConnectionTester> { ApiConnectionTester(get()) }
     single<CredentialSaver> { AppCredentialSaver(get()) }
     single<ModelsStore> { AppModelsStore(get(), get(), get(), get(), get(), get()) }
-    single<SettingsStore> { AppSettingsStore(get()) }
+    single<RetentionExecutor> {
+        RetentionExecutor(get(), get(), get(), get(), get())
+    }
+    single<SettingsStore> { AppSettingsStore(get(), get()) }
     single<PlaygroundRepository> {
         AppPlaygroundRepository(get(), get(), get(), get(), get())
     }

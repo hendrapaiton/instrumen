@@ -14,7 +14,7 @@ private val InstrumenLightColors = lightColorScheme(
     primary = InstrumenPrimary,
     onPrimary = Color.White,
     background = Color.White,
-    surface = Color.White,
+    surface = Color.White
 )
 
 @Composable
@@ -22,6 +22,6 @@ fun InstrumenTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = InstrumenLightColors,
         typography = Typography(),
-        content = content,
+        content = content
     )
 }
