@@ -38,8 +38,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-private val VALID_KEY = "llm_test_a1b2c3d4." + "A".repeat(43)
-
 private class FakeProfileStore : ProfileStore {
     val profiles = MutableStateFlow<List<ProfileItem>>(emptyList())
     val activeId = MutableStateFlow<String?>(null)
@@ -150,9 +148,6 @@ class ModelsViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun failure(kind: AppError.Kind, code: String) = AppResult.Failure(
-        AppError(kind = kind, message = "error-$code", errorCode = code)
-    )
     @Test
     fun modelsViewModelRefreshAndSelectDefault() = runTest(dispatcher) {
         val store = FakeProfileStore().apply { profiles.value = listOf(profile()) }

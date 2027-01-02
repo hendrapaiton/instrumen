@@ -42,6 +42,12 @@ class CredentialProviderTest {
             entries.keys.removeAll { it.startsWith("$storageKey|") }
         }
 
+        override fun listEntryFiles(): List<String> = entries.keys.toList()
+
+        override fun deleteAllEntries() {
+            entries.clear()
+        }
+
         private fun entryKey(
             storageKey: String,
             credentialId: String,

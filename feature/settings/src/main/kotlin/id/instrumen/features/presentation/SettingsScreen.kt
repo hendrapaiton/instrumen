@@ -79,26 +79,34 @@ fun SettingsScreen(viewModel: SettingsViewModel = koinViewModel()) {
         if (settings.developerMetricsEnabled) {
             DiagnosticsSection(state) { viewModel.onAction(SettingsUiAction.LoadMetrics) }
         }
-        Text(text = "Data", style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
-        Text("Hapus semua data menghapus riwayat chat, record, dan kredensial yang tersimpan di perangkat ini.")
-        state.wipeError?.let {
-            Text(text = it, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
-        }
-        if (state.wipeConfirmPending) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { viewModel.onAction(SettingsUiAction.ConfirmWipeAllData) }) {
-                    Text("Yakin, hapus semua")
-                }
-                OutlinedButton(onClick = { viewModel.onAction(SettingsUiAction.CancelWipeAllData) }) {
-                    Text("Batal")
-                }
-            }
-        } else {
-            OutlinedButton(onClick = { viewModel.onAction(SettingsUiAction.RequestWipeAllData) }) {
-                Text("Hapus semua data")
-            }
-        }
+        DataWipeSection(state, viewModel)
         Text("Tidak ada API key/token yang disimpan di layar ini; secret hanya di Android Keystore.")
+    }
+}
+
+@Composable
+private fun DataWipeSection(
+    state: SettingsUiState,
+    viewModel: SettingsViewModel
+) {
+    Text(text = "Data", style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
+    Text("Hapus semua data menghapus riwayat chat, record, dan kredensial yang tersimpan di perangkat ini.")
+    state.wipeError?.let {
+        Text(text = it, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+    }
+    if (state.wipeConfirmPending) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { viewModel.onAction(SettingsUiAction.ConfirmWipeAllData) }) {
+                Text("Yakin, hapus semua")
+            }
+            OutlinedButton(onClick = { viewModel.onAction(SettingsUiAction.CancelWipeAllData) }) {
+                Text("Batal")
+            }
+        }
+    } else {
+        OutlinedButton(onClick = { viewModel.onAction(SettingsUiAction.RequestWipeAllData) }) {
+            Text("Hapus semua data")
+        }
     }
 }
 
