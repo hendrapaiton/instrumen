@@ -61,6 +61,7 @@ if (Test-Path $sdkHome) {
 # --- Gerbang Gradle non-instrumented ---
 Invoke-Gradle -Tasks @(
     'assembleDebug', 'assembleRelease', 'testDebugUnitTest',
+    ':core:common:test', ':core:domain:test', ':core:model:test',
     'lintDebug', 'detekt', 'ktlintCheck'
 )
 

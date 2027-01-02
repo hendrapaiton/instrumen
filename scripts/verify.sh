@@ -18,6 +18,9 @@ echo "== Gradle gates =="
     assembleDebug \
     assembleRelease \
     testDebugUnitTest \
+    :core:common:test \
+    :core:domain:test \
+    :core:model:test \
     lintDebug \
     detekt \
     ktlintCheck
@@ -40,7 +43,7 @@ fail_apksim() {
 # instrumented Android-specific WAJIB tinggal di modul app agar benar-benar
 # berjalan di CI. Test di src/androidTest modul lain akan gagal di sini
 # (bukan terabaikan diam-diam) selama APKSIM_REQUIRED=1.
-misplaced="$(find core features -path '*/src/androidTest/*' -name '*.kt' 2>/dev/null || true)"
+misplaced="$(find core feature -path '*/src/androidTest/*' -name '*.kt' 2>/dev/null || true)"
 if [ -n "$misplaced" ]; then
     if [ "$APKSIM_REQUIRED" = "1" ]; then
         echo "$misplaced" >&2
