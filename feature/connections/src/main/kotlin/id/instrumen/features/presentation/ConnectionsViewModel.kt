@@ -133,7 +133,10 @@ class ConnectionsViewModel(
     private fun handleCreateProfile(action: ConnectionsUiAction.CreateProfile) {
         viewModelScope.launch {
             val result = profileStore.createProfile(
-                action.name, action.chatBaseUrl, action.embedBaseUrl, action.authMode
+                action.name,
+                action.chatBaseUrl,
+                action.embedBaseUrl,
+                action.authMode
             )
             when (result) {
                 is AppResult.Success -> {

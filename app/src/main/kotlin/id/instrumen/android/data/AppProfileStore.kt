@@ -119,7 +119,6 @@ class AppProfileStore(
         )
         return AppResult.Success(Unit)
     }
-
 }
 
 private fun validateProfileInputs(

@@ -1,31 +1,21 @@
 package id.instrumen.features
 
-import id.instrumen.core.common.Clock
-import id.instrumen.core.model.AppError
 import id.instrumen.core.model.AppResult
 import id.instrumen.core.model.AuthMode
-import id.instrumen.core.model.CredentialStatus
 import id.instrumen.core.model.HealthStatus
-import id.instrumen.features.domain.AddApiKeyUseCase
 import id.instrumen.features.domain.ConnectionHealth
-import id.instrumen.features.domain.ConnectionTester
 import id.instrumen.features.domain.CredentialItem
-import id.instrumen.features.domain.CredentialSaver
-import id.instrumen.features.domain.DeleteProfileUseCase
-import id.instrumen.features.domain.KeyTestResult
 import id.instrumen.features.domain.LoadModelsUseCase
 import id.instrumen.features.domain.ModelItem
 import id.instrumen.features.domain.ModelsStore
 import id.instrumen.features.domain.ProfileItem
 import id.instrumen.features.domain.ProfileStore
-import id.instrumen.features.domain.TestConnectionUseCase
 import id.instrumen.features.presentation.ModelsUiAction
 import id.instrumen.features.presentation.ModelsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -33,8 +23,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -133,6 +121,7 @@ private fun profile(id: String = "prof-1") = ProfileItem(
     lastReadyModel = null,
     lastConnectedAt = null
 )
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class ModelsViewModelTest {
 

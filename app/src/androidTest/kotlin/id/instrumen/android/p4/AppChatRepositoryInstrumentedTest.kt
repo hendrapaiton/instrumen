@@ -34,7 +34,10 @@ class AppChatRepositoryInstrumentedTest {
             .allowMainThreadQueries()
             .build()
         repository = AppChatRepository(
-            db.conversationDao(), db.messageDao(), RepoTestClock(), db.toolDefinitionDao()
+            db.conversationDao(),
+            db.messageDao(),
+            RepoTestClock(),
+            db.toolDefinitionDao()
         )
     }
 

@@ -19,7 +19,6 @@ import id.instrumen.features.domain.ProfileItem
 import id.instrumen.features.domain.ProfileStore
 import id.instrumen.features.domain.ResponseProgress
 import id.instrumen.features.domain.ResponseRecordItem
-import id.instrumen.features.domain.SamplingParams
 import id.instrumen.features.domain.SettingsItem
 import id.instrumen.features.domain.SettingsStore
 import id.instrumen.features.presentation.PlaygroundUiAction
@@ -104,8 +103,16 @@ private class FakePgRepository : PlaygroundRepository {
     override suspend fun createCompletion(params: CompletionParams): AppResult<CompletionRunItem> {
         lastCompletionParams = params
         return AppResult.Success(
-            CompletionRunItem("run-1", params.promptLines.joinToString("\n"), "Halo!", null,
-                id.instrumen.core.model.CompletionRunStatus.COMPLETE, null, null, 1L)
+            CompletionRunItem(
+                "run-1",
+                params.promptLines.joinToString("\n"),
+                "Halo!",
+                null,
+                id.instrumen.core.model.CompletionRunStatus.COMPLETE,
+                null,
+                null,
+                1L
+            )
         )
     }
 
@@ -124,7 +131,10 @@ private class FakePgRepository : PlaygroundRepository {
     override fun observeResponses(): Flow<List<ResponseRecordItem>> = responses
 
     override suspend fun createResponse(
-        input: String, store: Boolean, maxOutputTokens: Int?, temperature: Float?
+        input: String,
+        store: Boolean,
+        maxOutputTokens: Int?,
+        temperature: Float?
     ): AppResult<ResponseRecordItem> = AppResult.Failure(AppError(AppError.Kind.VALIDATION, message = "stub"))
 
     override fun streamResponse(

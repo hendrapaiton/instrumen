@@ -13,8 +13,11 @@ import java.util.Base64
 
 @Serializable
 enum class EncodingFormat {
-    @SerialName("float") FLOAT,
-    @SerialName("base64") BASE64
+    @SerialName("float")
+    FLOAT,
+
+    @SerialName("base64")
+    BASE64
 }
 
 @Serializable

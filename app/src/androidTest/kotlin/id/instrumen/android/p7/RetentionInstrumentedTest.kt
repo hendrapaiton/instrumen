@@ -17,7 +17,6 @@ import id.instrumen.core.datastore.security.KeystoreCredentialStore
 import id.instrumen.core.datastore.security.SecureKeyMaterial
 import id.instrumen.core.model.CompletionRunStatus
 import id.instrumen.core.model.CredentialKind
-import id.instrumen.core.model.CredentialStatus
 import id.instrumen.core.model.RequestKind
 import id.instrumen.core.model.ResponseRecordStatus
 import kotlinx.coroutines.flow.first

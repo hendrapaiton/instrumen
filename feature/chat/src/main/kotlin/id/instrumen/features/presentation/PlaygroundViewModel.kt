@@ -269,25 +269,25 @@ class PlaygroundViewModel(
         activeJob = viewModelScope.launch {
             mutableState.update { it.copy(completionRunning = true, completionError = null, completionOutput = "") }
             try {
-            if (params.stream) {
-                repository.streamCompletion(params).collect { update ->
-                    when (update) {
+                if (params.stream) {
+                    repository.streamCompletion(params).collect { update ->
+                        when (update) {
+                            is AppResult.Success ->
+                                mutableState.update { it.copy(completionOutput = update.value.text) }
+                            is AppResult.Failure -> mutableState.update {
+                                it.copy(completionRunning = false, completionError = update.error.message)
+                            }
+                        }
+                    }
+                } else {
+                    when (val result = repository.createCompletion(params)) {
                         is AppResult.Success ->
-                            mutableState.update { it.copy(completionOutput = update.value.text) }
+                            mutableState.update { it.copy(completionOutput = result.value.outputText) }
                         is AppResult.Failure -> mutableState.update {
-                            it.copy(completionRunning = false, completionError = update.error.message)
+                            it.copy(completionError = result.error.message)
                         }
                     }
                 }
-            } else {
-                when (val result = repository.createCompletion(params)) {
-                    is AppResult.Success ->
-                        mutableState.update { it.copy(completionOutput = result.value.outputText) }
-                    is AppResult.Failure -> mutableState.update {
-                        it.copy(completionError = result.error.message)
-                    }
-                }
-            }
             } finally {
                 mutableState.update { it.copy(completionRunning = false) }
             }
@@ -300,53 +300,65 @@ class PlaygroundViewModel(
         val maxTokens = state.responsesMaxTokensText.toIntOrNull()
         val temperature = state.responsesTemperatureText.toFloatOrNull()
         activeJob = viewModelScope.launch {
-            mutableState.update {
-                it.copy(
-                    responsesRunning = true, responsesError = null, responsesOutput = "",
-                    responsesServerId = null, responsesStatus = null
-                )
-            }
+            resetResponsesState()
             try {
-            if (state.responsesStream) {
-                repository.streamResponse(
-                    input = state.responsesInput,
-                    store = state.responsesStore,
-                    maxOutputTokens = maxTokens,
-                    temperature = temperature,
-                    onRecordId = { id -> mutableState.update { it.copy(responsesServerId = id) } }
-                ).collect { update ->
-                    when (update) {
+                if (state.responsesStream) {
+                    repository.streamResponse(
+                        input = state.responsesInput,
+                        store = state.responsesStore,
+                        maxOutputTokens = maxTokens,
+                        temperature = temperature,
+                        onRecordId = { id -> mutableState.update { it.copy(responsesServerId = id) } }
+                    ).collect { update ->
+                        when (update) {
+                            is AppResult.Success -> mutableState.update {
+                                it.copy(
+                                    responsesOutput = update.value.text,
+                                    responsesStatus = update.value.status,
+                                    responsesServerId = update.value.serverId ?: it.responsesServerId
+                                )
+                            }
+                            is AppResult.Failure -> mutableState.update {
+                                it.copy(responsesRunning = false, responsesError = update.error.message)
+                            }
+                        }
+                    }
+                } else {
+                    when (
+                        val result = repository.createResponse(
+                            state.responsesInput,
+                            state.responsesStore,
+                            maxTokens,
+                            temperature
+                        )
+                    ) {
                         is AppResult.Success -> mutableState.update {
                             it.copy(
-                                responsesOutput = update.value.text,
-                                responsesStatus = update.value.status,
-                                responsesServerId = update.value.serverId ?: it.responsesServerId
+                                responsesOutput = result.value.outputText,
+                                responsesStatus = result.value.status,
+                                responsesServerId = result.value.id
                             )
                         }
                         is AppResult.Failure -> mutableState.update {
-                            it.copy(responsesRunning = false, responsesError = update.error.message)
+                            it.copy(responsesError = result.error.message)
                         }
                     }
                 }
-            } else {
-                when (val result = repository.createResponse(
-                    state.responsesInput, state.responsesStore, maxTokens, temperature
-                )) {
-                    is AppResult.Success -> mutableState.update {
-                        it.copy(
-                            responsesOutput = result.value.outputText,
-                            responsesStatus = result.value.status,
-                            responsesServerId = result.value.id
-                        )
-                    }
-                    is AppResult.Failure -> mutableState.update {
-                        it.copy(responsesError = result.error.message)
-                    }
-                }
-            }
             } finally {
                 mutableState.update { it.copy(responsesRunning = false) }
             }
+        }
+    }
+
+    private fun resetResponsesState() {
+        mutableState.update {
+            it.copy(
+                responsesRunning = true,
+                responsesError = null,
+                responsesOutput = "",
+                responsesServerId = null,
+                responsesStatus = null
+            )
         }
     }
 
@@ -388,21 +400,23 @@ class PlaygroundViewModel(
             cosineVectorA = null
             cosineVectorB = null
             try {
-            when (val result = repository.createEmbeddings(
-                inputs = inputs,
-                format = state.embeddingFormat,
-                dimensions = state.embeddingDimensions,
-                saveHistory = state.saveEmbeddingHistory
-            )) {
-                is AppResult.Success -> mutableState.update {
-                    it.copy(
-                        embeddingResults = result.value,
-                        cosineLabelA = null,
-                        cosineLabelB = null
+                when (
+                    val result = repository.createEmbeddings(
+                        inputs = inputs,
+                        format = state.embeddingFormat,
+                        dimensions = state.embeddingDimensions,
+                        saveHistory = state.saveEmbeddingHistory
                     )
+                ) {
+                    is AppResult.Success -> mutableState.update {
+                        it.copy(
+                            embeddingResults = result.value,
+                            cosineLabelA = null,
+                            cosineLabelB = null
+                        )
+                    }
+                    is AppResult.Failure -> mutableState.update { it.copy(embeddingsError = result.error.message) }
                 }
-                is AppResult.Failure -> mutableState.update { it.copy(embeddingsError = result.error.message) }
-            }
             } finally {
                 mutableState.update { it.copy(embeddingsRunning = false) }
             }

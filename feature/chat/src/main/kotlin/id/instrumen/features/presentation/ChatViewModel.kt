@@ -7,10 +7,10 @@ import id.instrumen.core.model.AppResult
 import id.instrumen.core.model.MessageRole
 import id.instrumen.features.domain.ChatMessageItem
 import id.instrumen.features.domain.ChatRepository
+import id.instrumen.features.domain.ChatRequestValidator
 import id.instrumen.features.domain.GenerationController
 import id.instrumen.features.domain.GenerationPhase
 import id.instrumen.features.domain.GenerationSnapshot
-import id.instrumen.features.domain.ChatRequestValidator
 import id.instrumen.features.domain.OutputMode
 import id.instrumen.features.domain.ProfileItem
 import id.instrumen.features.domain.ProfileStore
@@ -273,11 +273,13 @@ class ChatViewModel(
             ?: mutableState.value.profiles.firstOrNull()
             ?: return
         viewModelScope.launch {
-            when (val created = chatRepository.createConversation(
-                profileId = profile.id,
-                modelId = profile.defaultModel ?: "pinned",
-                title = "Percakapan baru"
-            )) {
+            when (
+                val created = chatRepository.createConversation(
+                    profileId = profile.id,
+                    modelId = profile.defaultModel ?: "pinned",
+                    title = "Percakapan baru"
+                )
+            ) {
                 is AppResult.Success ->
                     mutableState.update { it.copy(selectedConversationId = created.value.id) }
                 is AppResult.Failure ->
@@ -317,9 +319,14 @@ class ChatViewModel(
     private fun updateSampling(action: ChatUiAction.UpdateSampling) {
         val conversationId = mutableState.value.selectedConversationId ?: return
         viewModelScope.launch {
-            when (val result = chatRepository.updateSampling(
-                conversationId, action.sampling, action.stream, action.includeUsage
-            )) {
+            when (
+                val result = chatRepository.updateSampling(
+                    conversationId,
+                    action.sampling,
+                    action.stream,
+                    action.includeUsage
+                )
+            ) {
                 is AppResult.Success -> mutableState.update {
                     it.copy(
                         sampling = action.sampling,
@@ -336,7 +343,9 @@ class ChatViewModel(
     private fun updateOutputConfig(action: ChatUiAction.UpdateOutputConfig) {
         val enabledTools = mutableState.value.toolDefinitions.filter { it.enabled }
         val structural = ChatRequestValidator.validateOutputConfig(
-            action.outputMode, action.toolChoice, enabledTools
+            action.outputMode,
+            action.toolChoice,
+            enabledTools
         )
         if (structural is AppResult.Failure) {
             mutableState.update { it.copy(configErrorMessage = structural.error.message) }
@@ -344,9 +353,14 @@ class ChatViewModel(
         }
         val conversationId = mutableState.value.selectedConversationId ?: return
         viewModelScope.launch {
-            when (val result = chatRepository.updateOutputConfig(
-                conversationId, action.outputMode, action.toolChoice, action.useTools
-            )) {
+            when (
+                val result = chatRepository.updateOutputConfig(
+                    conversationId,
+                    action.outputMode,
+                    action.toolChoice,
+                    action.useTools
+                )
+            ) {
                 is AppResult.Success -> mutableState.update {
                     it.copy(
                         outputMode = action.outputMode,

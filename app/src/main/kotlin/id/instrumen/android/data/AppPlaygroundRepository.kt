@@ -22,14 +22,14 @@ import id.instrumen.core.network.AuthTokenProvider
 import id.instrumen.core.network.OrkestraJson
 import id.instrumen.core.network.dto.CompletionRequest
 import id.instrumen.core.network.dto.CreateResponseRequest
-import id.instrumen.core.network.dto.ResponseDto
-import id.instrumen.core.network.dto.ResponseInput
-import id.instrumen.core.network.dto.UsageDto
+import id.instrumen.core.network.dto.EmbeddingVectors
 import id.instrumen.core.network.dto.EmbeddingsRequest
 import id.instrumen.core.network.dto.EncodingFormat
 import id.instrumen.core.network.dto.FinishReason
+import id.instrumen.core.network.dto.ResponseDto
+import id.instrumen.core.network.dto.ResponseInput
 import id.instrumen.core.network.dto.StringOrArray
-import id.instrumen.core.network.dto.EmbeddingVectors
+import id.instrumen.core.network.dto.UsageDto
 import id.instrumen.core.network.runApi
 import id.instrumen.features.domain.ChatRequestValidator
 import id.instrumen.features.domain.CompletionParams
@@ -110,7 +110,9 @@ class AppPlaygroundRepository(
             is AppResult.Failure -> {
                 if (params.saveHistory) {
                     persistRun(
-                        profile.id, params, request,
+                        profile.id,
+                        params,
+                        request,
                         CompletionRunItem(
                             id = UUID.randomUUID().toString(),
                             promptText = params.promptLines.joinToString("\n"),
@@ -166,7 +168,9 @@ class AppPlaygroundRepository(
             if (params.saveHistory) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                     persistStreamRun(
-                        profile.id, params, request,
+                        profile.id,
+                        params,
+                        request,
                         StreamRunOutcome(
                             outputText = text.toString(),
                             finishReason = finishReason,
@@ -199,7 +203,9 @@ class AppPlaygroundRepository(
             else -> CompletionRunStatus.COMPLETE
         }
         persistRun(
-            profileId, params, request,
+            profileId,
+            params,
+            request,
             CompletionRunItem(
                 id = UUID.randomUUID().toString(),
                 promptText = params.promptLines.joinToString("\n"),
@@ -229,7 +235,11 @@ class AppPlaygroundRepository(
         return when (resolvedResult) {
             is AppResult.Failure -> resolvedResult
             is AppResult.Success -> executeCreateResponse(
-                input, store, maxOutputTokens, temperature, resolvedResult.value
+                input,
+                store,
+                maxOutputTokens,
+                temperature,
+                resolvedResult.value
             )
         }
     }
@@ -347,8 +357,10 @@ class AppPlaygroundRepository(
             forCancel && local.status == ResponseRecordStatus.EXPIRED -> storedFailure()
             forCancel && !local.storedOnServer &&
                 local.status != ResponseRecordStatus.IN_PROGRESS -> storedFailure()
-            !forCancel && (!local.storedOnServer || local.status == ResponseRecordStatus.EXPIRED ||
-                local.isLocallyExpired(clock.nowMillis() / MILLIS_PER_SECOND)) -> storedFailure()
+            !forCancel && (
+                !local.storedOnServer || local.status == ResponseRecordStatus.EXPIRED ||
+                    local.isLocallyExpired(clock.nowMillis() / MILLIS_PER_SECOND)
+                ) -> storedFailure()
             else -> null
         }
     }
@@ -783,8 +795,10 @@ private fun normalizedUsage(
     usage: UsageDto?
 ): Triple<Int?, Int?, Int?> {
     val unavailable = usage == null ||
-        ((status == ResponseRecordStatus.FAILED || status == ResponseRecordStatus.CANCELLED) &&
-            usage.promptTokens == 0 && usage.completionTokens == 0 && usage.totalTokens == 0)
+        (
+            (status == ResponseRecordStatus.FAILED || status == ResponseRecordStatus.CANCELLED) &&
+                usage.promptTokens == 0 && usage.completionTokens == 0 && usage.totalTokens == 0
+            )
     return if (unavailable) {
         Triple(null, null, null)
     } else {

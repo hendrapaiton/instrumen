@@ -1,12 +1,12 @@
 package id.instrumen.core.network
 
+import id.instrumen.core.model.AppResult
 import id.instrumen.core.network.api.ChatApi
 import id.instrumen.core.network.api.CompletionsApi
 import id.instrumen.core.network.api.EmbeddingsApi
 import id.instrumen.core.network.api.HealthApi
 import id.instrumen.core.network.api.ModelsApi
 import id.instrumen.core.network.api.ResponsesApi
-import id.instrumen.core.model.AppResult
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit

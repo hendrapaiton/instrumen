@@ -13,9 +13,6 @@ import id.instrumen.features.domain.CredentialItem
 import id.instrumen.features.domain.CredentialSaver
 import id.instrumen.features.domain.DeleteProfileUseCase
 import id.instrumen.features.domain.KeyTestResult
-import id.instrumen.features.domain.LoadModelsUseCase
-import id.instrumen.features.domain.ModelItem
-import id.instrumen.features.domain.ModelsStore
 import id.instrumen.features.domain.ProfileItem
 import id.instrumen.features.domain.ProfileStore
 import id.instrumen.features.domain.TestConnectionUseCase
@@ -144,6 +141,7 @@ private fun profile(id: String = "prof-1") = ProfileItem(
     lastReadyModel = null,
     lastConnectedAt = null
 )
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectionsViewModelTest {
 
@@ -198,14 +196,16 @@ class ConnectionsViewModelTest {
     fun addKey403SavesAsChatOnlyAnd401DoesNotSave() = runTest(dispatcher) {
         val saver403 = FakeSaver()
         val chatOnly = AddApiKeyUseCase(
-            FakeTester(AppResult.Success(KeyTestResult.CHAT_ONLY_SCOPE)), saver403
+            FakeTester(AppResult.Success(KeyTestResult.CHAT_ONLY_SCOPE)),
+            saver403
         )(profile(), VALID_KEY)
         assertTrue((chatOnly as AppResult.Success).value.chatOnlyScope)
         assertEquals(1, saver403.savedSecrets.size)
 
         val saver401 = FakeSaver()
         val rejected = AddApiKeyUseCase(
-            FakeTester(failure(AppError.Kind.CREDENTIALS, "invalid_api_key")), saver401
+            FakeTester(failure(AppError.Kind.CREDENTIALS, "invalid_api_key")),
+            saver401
         )(profile(), VALID_KEY)
         assertEquals(AppError.Kind.CREDENTIALS, (rejected as AppResult.Failure).error.kind)
         assertTrue(saver401.savedSecrets.isEmpty())

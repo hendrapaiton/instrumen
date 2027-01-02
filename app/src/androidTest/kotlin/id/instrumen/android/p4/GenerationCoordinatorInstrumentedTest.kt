@@ -14,8 +14,6 @@ import id.instrumen.core.database.entity.ConversationEntity
 import id.instrumen.core.database.entity.MessageEntity
 import id.instrumen.core.database.entity.ServerProfileEntity
 import id.instrumen.core.database.entity.ToolDefinitionEntity
-import id.instrumen.core.model.LocalFinishReason
-import id.instrumen.core.model.ToolCallStatus
 import id.instrumen.core.database.repository.MessageFinalizer
 import id.instrumen.core.datastore.security.CredentialMetadataLookup
 import id.instrumen.core.datastore.security.CredentialProvider
@@ -25,8 +23,10 @@ import id.instrumen.core.datastore.security.SecureKeyMaterial
 import id.instrumen.core.model.AppError
 import id.instrumen.core.model.AppResult
 import id.instrumen.core.model.CredentialKind
+import id.instrumen.core.model.LocalFinishReason
 import id.instrumen.core.model.MessageRole
 import id.instrumen.core.model.MessageStatus
+import id.instrumen.core.model.ToolCallStatus
 import id.instrumen.core.network.ApiClientFactory
 import id.instrumen.features.domain.GenerationPhase
 import kotlinx.coroutines.CoroutineScope
@@ -438,7 +438,9 @@ class GenerationCoordinatorInstrumentedTest {
         seed(toolMode = true)
         val expected = """{"city":"日本語😀"}"""
         val chunks = listOf(
-            """{\"city\":""", """\"日本""", """語😀\"}"""
+            """{\"city\":""",
+            """\"日本""",
+            """語😀\"}"""
         )
         server.enqueue(sse(toolSse(chunks)))
         coordinator.send("conv-1", "prof-1", "cuaca?")

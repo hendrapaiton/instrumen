@@ -16,7 +16,9 @@ import id.instrumen.core.model.HealthStatus
     indices = [Index(value = ["updated_at"], name = "idx_profiles_updated")]
 )
 data class ServerProfileEntity(
-    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
     @ColumnInfo(name = "name") val name: String,
     @ColumnInfo(name = "chat_base_url") val chatBaseUrl: String,
     @ColumnInfo(name = "embed_base_url") val embedBaseUrl: String? = null,
@@ -53,7 +55,9 @@ data class ServerProfileEntity(
     ]
 )
 data class CredentialEntity(
-    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
     @ColumnInfo(name = "profile_id") val profileId: String,
     @ColumnInfo(name = "kind") val kind: CredentialKind,
     @ColumnInfo(name = "label") val label: String,

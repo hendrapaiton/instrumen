@@ -4,23 +4,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.instrumen.core.model.AppResult
 import id.instrumen.features.domain.LoadModelsUseCase
-import id.instrumen.features.domain.MetricLine
 import id.instrumen.features.domain.ModelItem
 import id.instrumen.features.domain.ModelsStore
-import id.instrumen.features.domain.PlaygroundRepository
 import id.instrumen.features.domain.ProfileItem
 import id.instrumen.features.domain.ProfileStore
-import id.instrumen.features.domain.SettingsItem
-import id.instrumen.features.domain.SettingsStore
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class ModelsUiState(

@@ -318,8 +318,10 @@ private fun EmbeddingsSegment(
             EmbeddingResultCard(result, index, viewModel)
         }
         if (state.cosineLabelA != null || state.cosineLabelB != null) {
-            Text(text = "Cosine (${state.cosineLabelA ?: "-"} vs ${state.cosineLabelB ?: "-"}): " +
-                (state.cosine?.let { "%.6f".format(it) } ?: "tidak terdefinisi"))
+            Text(
+                text = "Cosine (${state.cosineLabelA ?: "-"} vs ${state.cosineLabelB ?: "-"}): " +
+                    (state.cosine?.let { "%.6f".format(it) } ?: "tidak terdefinisi")
+            )
         }
         if (state.saveEmbeddingHistory && state.embeddingHistory.isNotEmpty()) {
             EmbeddingHistoryList(state, viewModel)

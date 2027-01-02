@@ -13,9 +13,9 @@ import id.instrumen.features.domain.CredentialItem
 import id.instrumen.features.domain.GenerationController
 import id.instrumen.features.domain.GenerationPhase
 import id.instrumen.features.domain.GenerationSnapshot
+import id.instrumen.features.domain.OutputMode
 import id.instrumen.features.domain.ProfileItem
 import id.instrumen.features.domain.ProfileStore
-import id.instrumen.features.domain.OutputMode
 import id.instrumen.features.domain.SamplingParams
 import id.instrumen.features.domain.ToolChoiceMode
 import id.instrumen.features.domain.ToolDefinitionItem
@@ -359,8 +359,10 @@ class ChatViewModelTest {
         val conversations = FakeChatRepository().apply {
             setEnabledResult = AppResult.Failure(
                 AppError(
-                    kind = AppError.Kind.VALIDATION, message = "Tool yang diaktifkan maksimal 16",
-                    param = "tools", errorCode = "invalid_value"
+                    kind = AppError.Kind.VALIDATION,
+                    message = "Tool yang diaktifkan maksimal 16",
+                    param = "tools",
+                    errorCode = "invalid_value"
                 )
             )
         }
