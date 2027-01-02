@@ -7,6 +7,7 @@ import id.instrumen.android.data.GenerationDeps
 import id.instrumen.android.data.QuotaRecorder
 import id.instrumen.android.data.AppCredentialSaver
 import id.instrumen.android.data.AppModelsStore
+import id.instrumen.android.data.RetentionExecutor
 import id.instrumen.android.data.AppPlaygroundRepository
 import id.instrumen.android.data.AppProfileStore
 import id.instrumen.android.data.AppSettingsStore
@@ -96,7 +97,10 @@ val repositoryModule = module {
     single<ConnectionTester> { ApiConnectionTester(get()) }
     single<CredentialSaver> { AppCredentialSaver(get()) }
     single<ModelsStore> { AppModelsStore(get(), get(), get(), get(), get(), get()) }
-    single<SettingsStore> { AppSettingsStore(get()) }
+    single<RetentionExecutor> {
+        RetentionExecutor(get(), get(), get(), get(), get())
+    }
+    single<SettingsStore> { AppSettingsStore(get(), get()) }
     single<PlaygroundRepository> {
         AppPlaygroundRepository(get(), get(), get(), get(), get())
     }

@@ -26,6 +26,10 @@ class InstrumenApplication : Application() {
                 GlobalContext.get().get<id.instrumen.features.domain.GenerationController>()
                     .recoverInterrupted()
             }
+            // Retensi harian (02 §9.2): WorkManager periodic, tanpa jaringan.
+            runCatching {
+                id.instrumen.android.work.RetentionWorker.enqueue(this@InstrumenApplication)
+            }
         }
     }
 }

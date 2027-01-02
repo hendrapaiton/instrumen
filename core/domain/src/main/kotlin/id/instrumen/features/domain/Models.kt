@@ -36,6 +36,9 @@ interface SettingsStore {
     suspend fun setResponseRetentionDays(days: Int): AppResult<Unit>
     suspend fun setDeveloperMetricsEnabled(enabled: Boolean): AppResult<Unit>
     suspend fun setOnboardingCompleted(completed: Boolean): AppResult<Unit>
+
+    /** Hapus semua data pengguna: Room, file kredensial, dan reset preferensi. */
+    suspend fun wipeAllData(): AppResult<Unit>
 }
 
 data class SettingsItem(

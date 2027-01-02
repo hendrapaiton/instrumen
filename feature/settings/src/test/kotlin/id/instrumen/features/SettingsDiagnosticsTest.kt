@@ -19,7 +19,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -37,6 +39,12 @@ private class FakeSettingsStore : SettingsStore {
         return AppResult.Success(Unit)
     }
     override suspend fun setOnboardingCompleted(completed: Boolean): AppResult<Unit> = AppResult.Success(Unit)
+    var wipeCalls = 0
+    var wipeResult: AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun wipeAllData(): AppResult<Unit> {
+        wipeCalls++
+        return wipeResult
+    }
 }
 
 private class FakePlaygroundRepository(var metricsResult: AppResult<List<MetricLine>>) : PlaygroundRepository {
@@ -147,5 +155,40 @@ class SettingsDiagnosticsTest {
         advanceUntilIdle()
 
         assertEquals("jaringan tidak terjangkau", viewModel.uiState.value.metricsError)
+    }
+
+    @Test
+    fun wipeAllDataRequiresConfirmationThenCallsStore() = runTest(dispatcher) {
+        val store = FakeSettingsStore()
+        val viewModel = SettingsViewModel(store, FakePlaygroundRepository(AppResult.Success(emptyList())))
+        advanceUntilIdle()
+
+        viewModel.onAction(SettingsUiAction.RequestWipeAllData)
+        advanceUntilIdle()
+        assertEquals(0, store.wipeCalls)
+        assertTrue(viewModel.uiState.value.wipeConfirmPending)
+
+        viewModel.onAction(SettingsUiAction.ConfirmWipeAllData)
+        advanceUntilIdle()
+        assertEquals(1, store.wipeCalls)
+        assertFalse(viewModel.uiState.value.wipeConfirmPending)
+        assertNull(viewModel.uiState.value.wipeError)
+    }
+
+    @Test
+    fun wipeAllDataFailureSurfacesErrorAndClearsConfirmation() = runTest(dispatcher) {
+        val store = FakeSettingsStore().apply {
+            wipeResult = AppResult.Failure(
+                AppError(kind = AppError.Kind.NETWORK, message = "gagal menghapus data")
+            )
+        }
+        val viewModel = SettingsViewModel(store, FakePlaygroundRepository(AppResult.Success(emptyList())))
+        advanceUntilIdle()
+        viewModel.onAction(SettingsUiAction.RequestWipeAllData)
+        viewModel.onAction(SettingsUiAction.ConfirmWipeAllData)
+        advanceUntilIdle()
+
+        assertEquals("gagal menghapus data", viewModel.uiState.value.wipeError)
+        assertFalse(viewModel.uiState.value.wipeConfirmPending)
     }
 }

@@ -82,6 +82,7 @@ private class FakePgSettingsStore(initial: SettingsItem = SettingsItem()) : Sett
     override suspend fun setResponseRetentionDays(days: Int): AppResult<Unit> = AppResult.Success(Unit)
     override suspend fun setDeveloperMetricsEnabled(enabled: Boolean): AppResult<Unit> = AppResult.Success(Unit)
     override suspend fun setOnboardingCompleted(completed: Boolean): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun wipeAllData(): AppResult<Unit> = AppResult.Success(Unit)
 }
 
 private class FakePgRepository : PlaygroundRepository {

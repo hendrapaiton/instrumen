@@ -27,7 +27,9 @@ data class SettingsUiState(
     val settings: SettingsItem = SettingsItem(),
     val metrics: List<MetricLine> = emptyList(),
     val metricsLoading: Boolean = false,
-    val metricsError: String? = null
+    val metricsError: String? = null,
+    val wipeConfirmPending: Boolean = false,
+    val wipeError: String? = null
 )
 
 sealed interface SettingsUiAction {
@@ -38,6 +40,9 @@ sealed interface SettingsUiAction {
     data class SetResponseRetentionDays(val days: Int) : SettingsUiAction
     data class SetDeveloperMetricsEnabled(val enabled: Boolean) : SettingsUiAction
     data object LoadMetrics : SettingsUiAction
+    data object RequestWipeAllData : SettingsUiAction
+    data object CancelWipeAllData : SettingsUiAction
+    data object ConfirmWipeAllData : SettingsUiAction
 }
 
 /** ViewModel Pengaturan: preferensi non-rahasia (`02` §7.3) + diagnostik metrics. */
@@ -62,6 +67,7 @@ class SettingsViewModel(
             loadMetrics()
             return
         }
+        if (handleWipeAction(action)) return
         viewModelScope.launch {
             when (action) {
                 is SettingsUiAction.SetThemeMode -> settingsStore.setThemeMode(action.themeMode)
@@ -76,6 +82,41 @@ class SettingsViewModel(
                 is SettingsUiAction.SetDeveloperMetricsEnabled ->
                     settingsStore.setDeveloperMetricsEnabled(action.enabled)
                 SettingsUiAction.LoadMetrics -> Unit
+                SettingsUiAction.RequestWipeAllData -> Unit
+                SettingsUiAction.CancelWipeAllData -> Unit
+                SettingsUiAction.ConfirmWipeAllData -> Unit
+            }
+        }
+    }
+
+    private fun handleWipeAction(action: SettingsUiAction): Boolean = when (action) {
+        SettingsUiAction.RequestWipeAllData -> {
+            mutableState.update { it.copy(wipeConfirmPending = true, wipeError = null) }
+            true
+        }
+        SettingsUiAction.CancelWipeAllData -> {
+            mutableState.update { it.copy(wipeConfirmPending = false) }
+            true
+        }
+        SettingsUiAction.ConfirmWipeAllData -> {
+            confirmWipeAllData()
+            true
+        }
+        else -> false
+    }
+
+    private fun confirmWipeAllData() {
+        viewModelScope.launch {
+            when (val result = settingsStore.wipeAllData()) {
+                is AppResult.Success -> mutableState.update {
+                    it.copy(wipeConfirmPending = false, wipeError = null, metrics = emptyList())
+                }
+                is AppResult.Failure -> mutableState.update {
+                    it.copy(
+                        wipeConfirmPending = false,
+                        wipeError = result.error.message ?: "Gagal menghapus data"
+                    )
+                }
             }
         }
     }
