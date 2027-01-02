@@ -1,88 +1,118 @@
-# Instrumen — Klien Android Native (Kotlin) untuk Orkestra
+# Instrumen — Klien Android untuk orkestra
 
-Aplikasi Android native (Kotlin + Jetpack Compose + Material 3) sebagai klien penuh
-server AI LLM **Orkestra** (Rust + Candle, kompatibel OpenAI): chat JSON/SSE,
-structured output, tool calling, legacy completions, Responses API, embeddings,
-models, dan diagnostik.
+Aplikasi Android native (Kotlin + Jetpack Compose) sebagai klien penuh server
+**orkestra** (AI LLM API Provider kompatibel OpenAI, Rust + Candle):
+Connections & Models, Chat (JSON/SSE, riwayat Room, structured output, tool
+calling), playground Completions/Responses/Embeddings, dan Diagnostics.
 
-- **Rencana & keputusan:** [`ROADMAP.md`](ROADMAP.md) dan ADR di
-  [`docs/adr/`](docs/adr/) (mulai ADR-0003 — matriks versi Fase 0).
-- **Dokumen desain/kontrak:** [`docs/`](docs/) — `00` arsitektur, `01` kontrak API,
-  `02` Room/state, `03` roadmap fase, `04` tech stack. Folder
-  `docs/architecture/` + `docs/harness/` adalah snapshot historis server
-  (lihat `docs/architecture/SNAPSHOT.md`).
-- **Server** (repository terpisah, tidak diubah oleh proyek ini): `orkestra/` di
-  workspace yang sama (`/root/rustopia/orkestra`).
+Roadmap, keputusan arsitektur, dan bukti tiap fase ada di `ROADMAP.md`.
+Kontrak API yang menjadi acuan seluruh klien ada di `docs/01-api-contract.md`.
 
-## Build (CLI-only, tanpa Android Studio — D10)
+## Prasyarat
 
-Prasyarat di host pengembangan ini:
+| Komponen | Versi | Catatan |
+|---|---|---|
+| JDK | 17 (Microsoft OpenJDK terverifikasi di host asal) | `JAVA_HOME` ter-set |
+| Android SDK | platform + build-tools **33** | `compileSdk`/`targetSdk` 33 terkunci (keputusan D11); **jangan** unduh platform terbaru |
+| Emulator | AVD API 33 (`google_apis`, x86_64) | Di Windows untuk UI/instrumented test; CI Linux memakai apksim |
+| adb | dari platform-tools SDK | |
+| Server orkestra | repo terpisah (`orkestra/`) | Aplikasi ini **tidak** mengubah server; kontrak disinkronkan per SHA (lihat `ROADMAP.md`) |
 
-- **JDK 17** — di WSL: JDK 17 (mis. Temurin 17 tarball di `/root/opt/jdk-17*`,
-  atau `pacman -S jdk17-openjdk` bila mirror tersedia). Di Windows: JDK 17
-  terinstal dan `JAVA_HOME` ter-set.
-- **Android SDK Linux 33** — platform `android-33` + build-tools **biner Linux**.
-  SDK Windows (`%LOCALAPPDATA%\Android\Sdk`) tidak dapat dipakai untuk build di
-  WSL karena build-tools-nya hanya berisi `aapt.exe` dsb. Pasang SDK Linux
-  terpisah (di host ini `/root/android-sdk`) via cmdline-tools resmi:
-  `sdkmanager "platforms;android-33" "build-tools;34.0.0" platform-tools`, lalu
-  arahkan `ANDROID_HOME` (default `scripts/verify.sh`) atau `sdk.dir=` di
-  `local.properties` (tidak di-commit) ke sana. SDK Windows tetap untuk
-  AVD fallback (D12).
-- **compileSdk/targetSdk 33, minSdk 26** (D11). Matriks versi persis:
-  `docs/adr/0003-fase0-bootstrap-decisions.md`.
+Tidak ada Android Studio — pengembangan CLI-only (VS Code + Gradle wrapper),
+keputusan D10. Tidak ada Compose Preview; verifikasi UI lewat emulator/CI.
 
-Perintah (jalankan di WSL dari root repo):
-
-```bash
-bash scripts/verify.sh        # gerbang penuh: assemble + unit test + lint + detekt + ktlint + apksim
-./gradlew assembleDebug       # APK debug saja
-./gradlew testDebugUnitTest   # unit test JVM
-```
-
-Di Windows (PowerShell, tanpa apksim — D12 hanya untuk Linux):
+## Build & verifikasi
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
-# gerbang yang sama + instrumented test di AVD API 33 (androbalap_api33)
+# Windows (host asal) — gerbang penuh lokal, termasuk instrumented di AVD:
+scripts\verify.ps1
+
+# Tanpa instrumented (lebih cepat):
+scripts\verify.ps1 -SkipInstrumented
 ```
-
-`verify.ps1` juga memperbaiki `sdk.dir` di `local.properties` bila masih
-menunjuk SDK Linux (`/root/android-sdk`) ke SDK Windows dari `ANDROID_HOME`
-atau `%LOCALAPPDATA%\Android\Sdk`.
-
-## Simulator di Linux: apksim/droidsim, bukan AVD (D12)
-
-> Di **Windows**, aturan ini tidak berlaku: apksim tidak dipakai, instrumented
-> test berjalan di AVD API 33 (`androbalap_api33`) via `scripts/verify.ps1`,
-> dan profil server memakai `10.0.2.2:3000` (emulator) atau `adb reverse`.
-
-Di Linux/WSL, APK dan instrumented test dijalankan dengan **apksim/droidsim**
-(headless, satu proses, tanpa VM/KVM), bukan Android Emulator/AVD:
 
 ```bash
-./gradlew assembleDebug assembleDebugAndroidTest
-mkdir -p out
-cp app/build/outputs/apk/debug/*.apk app/build/outputs/apk/androidTest/debug/*.apk out/
-docker run --rm -v "$PWD/out:/work" --entrypoint instrument.py \
-  ghcr.io/aglose/apksim:0.109.0 app-debug.apk app-debug-androidTest.apk \
-  --shards 2 --xml junit.xml --bundles bundles
+# Linux/WSL:
+bash scripts/verify.sh
 ```
 
-Versi image dipin (jangan `:latest`). AVD Windows/physical device hanya fallback
-untuk kasus di luar batas simulator (perilaku versi Android lama, Play Services,
-multi-proses, timing perangkat nyata). Karena app dan server sama-sama di WSL,
-profil server di Linux memakai `127.0.0.1:3000`/`3001` langsung (tanpa `10.0.2.2`).
+Perintah di atas menjalankan `assembleDebug`, `assembleRelease`,
+`testDebugUnitTest`, `lintDebug`, `detekt`, `ktlintCheck` (+ instrumented
+di AVD untuk `verify.ps1` penuh). CI GitHub (job Linux `verify.sh` termasuk
+apksim dengan `APKSIM_REQUIRED=1`) adalah required check untuk merge ke `main`.
 
-## Signing
+Target individual yang berguna:
 
-Release ditandatangani hanya bila `keystore.properties` ada (di luar Git; contoh:
-`keystore.properties.example`). Tanpa berkas itu `assembleRelease` menghasilkan
-artefak unsigned untuk gerbang CI.
+```powershell
+.\gradlew.bat :core:network:testDebugUnitTest   # fixture kontrak MockWebServer (P1)
+.\gradlew.bat :core:domain:test                 # test domain murni (JVM)
+.\gradlew.bat testDebugUnitTest                 # semua unit test
+```
 
-## Struktur modul (P0)
+## Menjalankan melawan server nyata
 
-`app` (composition root) + `core:common` / `core:model` (JVM murni) +
-`core:network` / `core:database` / `core:datastore` / `core:designsystem` +
-`:features` (dipecah menjadi `feature:*` sebelum P7). Ketergantungan:
-`presentation → domain ← data`.
+Server orkestra hanya bind **loopback** — jangan longgarkan ke `0.0.0.0`.
+
+1. Di WSL, dari repo server: `bash scripts/qa_e2e.sh` menjalankan server
+   fixture tiny dua profil (chat `pinned` + embed `pinned-embed`) untuk QA
+   server-side. Untuk smoke klien, jalankan binary server dengan profil chat
+   (fixture `tiny-random` dari `scripts/gen_tiny_fixture.py` di repo server)
+   pada port 3000.
+2. Terbitkan API key di host server:
+   `orkestra-admin key issue` (CLI admin **tidak** ada di UI aplikasi —
+   key ditempel manual di layar Koneksi).
+3. Jembatan emulator→host: `adb reverse tcp:3000 tcp:3000` (perangkat fisik)
+   atau URL profil `http://10.0.2.2:3000` (AVD Windows). Di Linux/apksim,
+   aplikasi sehost dengan server: pakai `http://127.0.0.1:3000` langsung.
+4. Smoke otomatis server nyata (manual, bukan CI):
+   - buat file `smoke-config.properties` berisi `baseUrl=...` dan `key=...`
+     (key dari `orkestra-admin key issue`),
+   - push ke `/sdcard/Android/data/id.instrumen.android/files/smoke-config.properties`,
+   - jalankan:
+     `.\gradlew.bat :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=id.instrumen.android.p4.RealServerSmokeInstrumentedTest`
+   - tanpa file itu test ini ter-skip secara terprogram. Jangan pernah
+     menaruh key di instrumentation arguments (tercatat di logcat) — itulah
+     alasan file.
+
+## Struktur modul
+
+```
+app            MainActivity + navigasi + wiring Koin/data
+core:domain    tipe domain bersama (JVM murni)
+core:common    Clock, dispatcher, AppResult pendukung
+core:model     error/enum domain
+core:network   Retrofit + SSE parser manual + DTO kontrak
+core:database  Room v1 (12 tabel) + DAO
+core:datastore DataStore preferensi + kredensial Keystore (AES-GCM)
+core:designsystem  tema Material 3
+feature:connections  layar Koneksi
+feature:chat       layar Chat + Playground (Completions/Responses/Embeddings)
+feature:models     layar Model
+feature:settings   layar Pengaturan + Diagnostics
+```
+
+Aliran dependensi: `presentation -> domain <- data`. Kredensial hanya di
+Android Keystore (AES-256-GCM, AAD per entri); tidak pernah di Room,
+DataStore biasa, log, atau backup (`allowBackup=false`).
+
+## Batasan yang diketahui
+
+- Server bind loopback saja; akses dari perangkat fisik wajib
+  `adb reverse`/tunnel — lihat `docs/00-preparation-architecture.md` §6.
+- Kuota server 60 request/menit mencakup `GET /v1/models` dan
+  `GET /v1/responses/{id}` — aplikasi men-cache model di Room dan
+  mensinkronkan Responses hanya manual.
+- Store Responses server in-memory TTL 1 jam: restart server menghapusnya;
+  Room adalah cermin lokal (404 → status `EXPIRED` lokal).
+- Tool calling hanya hidup pada streaming `tool_choice=required`/function;
+  mode `auto` tidak memancarkan `tool_calls` (perilaku aktual server).
+- `max_tokens` besar di-*clamp* server, bukan ditolak — klien tidak
+  menjanjikan error 400 untuk nilai besar.
+- Fixture tiny server mengubah argumen tool/structured output menjadi
+  `<unk>` (deviasi harness yang diketahui) — bukti perilaku itu memakai
+  MockWebServer, bukan server fixture. Lihat `docs/acceptance-v1.md`.
+- `/metrics` server bersifat publik; di aplikasi hanya tampil lewat
+  opt-in developer mode di Pengaturan.
+
+Bukti penerimaan v1: `docs/acceptance-v1.md`. Audit keamanan:
+`docs/security-audit-v1.md`.
