@@ -41,6 +41,9 @@ interface EmbeddingRecordDao {
     @Query("SELECT * FROM embedding_records ORDER BY created_at DESC")
     fun observeRecent(): Flow<List<EmbeddingRecordEntity>>
 
+    @Query("SELECT * FROM embedding_records WHERE id = :id")
+    suspend fun getById(id: String): EmbeddingRecordEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: EmbeddingRecordEntity)
 

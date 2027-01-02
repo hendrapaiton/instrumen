@@ -1,6 +1,6 @@
 # ROADMAP — Aplikasi Android Native Klien Orkestra
 
-> Status: **Fase 0 selesai 2026-12-29. Fase 1–6 selesai 2026-12-30/31 — termasuk smoke E2E AVD ke server nyata dan UI test Compose penuh di AVD (2026-12-31, dua bug nyata diperbaiki: izin INTERNET manifest + binding ViewModel Koin) serta Fase 6/P5 structured output & tool calling di branch `feat/fase6-p5-structured-output-tools` (gerbang lokal + instrumented AVD 38 test hijau). D4 parser manual (ADR-0004), D7 Flow list — langkah berikutnya Fase 7 (P6)**
+> Status: **Fase 0 selesai 2026-12-29. Fase 1–7 selesai 2026-12-30 s.d. 2027-01-01 — termasuk smoke E2E AVD ke server nyata dan UI test Compose penuh di AVD (2026-12-31, dua bug nyata diperbaiki: izin INTERNET manifest + binding ViewModel Koin), Fase 6/P5 structured output & tool calling (PR #11), dan Fase 7/P6 playgrounds & diagnostics di branch `feat/fase7-p6-playgrounds` (gerbang lokal + instrumented AVD 59 test hijau). D4 parser manual (ADR-0004), D7 Flow list — langkah berikutnya Fase 8 (P7, terakhir menuju v1)**
 > Tanggal: 2026-12-28 · Audit konsistensi terakhir: 2026-12-29 (lihat §2.5–§2.6) · Fase 0 selesai 2026-12-29 (ADR-0003, termasuk D12 simulator Linux) · Keputusan terkunci: D1, D2, D3, D4 (parser SSE manual, ADR-0004), D5, D6, D9, D10 (CLI-only), D11 (SDK 33), D12 (apksim/droidsim di Linux; di Windows AVD API 33 via `verify.ps1`); tersisa D7 (P4)
 > Sinkronisasi server: HEAD repo server `f98b751956a935d0720b3ff3f4184c4d0580f51b` (2026-12-29) — kontrak `docs/01` terverifikasi cocok dengan kode (perubahan sejak `ae3b2648…` murni rename `proctor` → `orkestra`, tanpa perubahan logika); dokumen konteks server yang dibutuhkan sudah disalin ke `docs/architecture/` dan `docs/harness/` di workspace ini sebagai snapshot historis (lihat §2.5–§2.6)
 > Sumber analisa: `docs/00-preparation-architecture.md`, `docs/01-api-contract.md`, `docs/02-room-and-state-design.md`, `docs/03-external-project-roadmap.md`, `docs/04-tech-stack.md`, `docs/README.md`
@@ -687,6 +687,10 @@ menyusul pola fase sebelumnya.*
 **7a. Completions playground** — prompt string/array (join `\n`), sampling, SSE tanpa usage,
 `echo` ditolak lokal dengan penjelasan; riwayat opt-in `completion_runs`.
 *Gate:* test JSON/SSE, penolakan `echo`, tanpa chunk usage di streaming.
+**✅ Selesai 2027-01-01** (branch `feat/fase7-p6-playgrounds`): segmen Completions di layar
+Playground; unit `PlaygroundValidatorTest` (echo/prompt/sampling) + instrumented
+`PlaygroundRepositoryInstrumentedTest` (JSON, SSE tanpa usage yang ditampilkan, riwayat
+hanya bila opt-in, echo → nol request).
 
 **7b. Responses playground** — create (JSON/SSE), parser event delta/completed/cancelled/error,
 `GET` sinkronisasi manual (hemat kuota), cancel idempoten saat `id` diketahui, cermin Room +
@@ -694,15 +698,32 @@ TTL lokal 3600 s, penjelasan `store=false` & hilangnya record saat restart serve
 *Gate:* lifecycle create→delta→completed; cancel memanggil endpoint (bukan hanya tutup SSE);
 404 → `EXPIRED` lokal; error stream tanpa `[DONE]` dilaporkan gagal; `store=false` tanpa
 GET/cancel pasca-selesai.
+**✅ Selesai 2027-01-01**: cermin Room `response_records` (status wire + `EXPIRED` lokal,
+TTL 3600 s, normalisasi usage M1); Stop memanggil endpoint cancel sebelum menutup SSE;
+sync/cancel untuk record `store=false`/EXPIRED ditolak lokal (`param=stored`) tanpa request.
+Instrumented membuktikan ketujuh skenario gate + UI test cancel di AVD.
 
 **7c. Embeddings** — hanya bila `embedBaseUrl` terisi; input 1..64, float & base64
 (decode little-endian float32, ekuivalen byte-level), dimensi native, cosine lokal,
 riwayat opt-in.
 *Gate:* float≡base64; mismatch dimensi → 400 terpetakan; cosine benar; menu nonaktif
 tanpa URL embed.
+**✅ Selesai 2027-01-01**: cosine murni di domain (null untuk vektor nol/beda dimensi/
+non-finite); instrumented membuktikan float≡base64 (cosine 1.0 + konten identik),
+400 `param=dimensions` terpetakan, penolakan lokal tanpa `embedBaseUrl`, blob riwayat
+LE round-trip; segmen Embeddings tidak tampil untuk profil tanpa URL embed.
 
 **7d. Diagnostics (developer mode)** — health/ready + parser `/metrics` sederhana.
 *Gate:* parse lulus; tidak tampil default di release.
+**✅ Selesai 2027-01-01**: `MetricParser` (label/komentar/baris rusak, maks 500 baris) +
+seksi Diagnostics di Pengaturan yang hanya tampil bila toggle developer aktif (default off);
+fetch manual tanpa polling.
+
+*Bukti Fase 7 (2027-01-01, branch `feat/fase7-p6-playgrounds`, bertumpuk di atas PR #11
+Fase 6): gerbang lokal hijau (assemble debug+release, semua unit test, lint, detekt,
+ktlint) dan suite instrumented penuh di AVD API 33: **59 test sukses** (1 skipped = smoke
+server nyata). Desain: `docs/superpowers/specs/2027-01-01-fase7-p6-playgrounds-design.md`;
+rencana: `docs/superpowers/plans/2027-01-01-fase7-p6-playgrounds.md`.*
 
 ### Fase 8 — P7: Hardening, Retensi & Penerimaan v1
 
@@ -807,14 +828,13 @@ tanpa URL embed.
    Fase 1, dan Fase 2 selesai — gerbang lokal (`scripts/verify.ps1`) dan CI GitHub hijau;
    Fase 2 ter-merge via PR #1 (`b214f80`) dan checkpoint awalnya adalah tag
    `checkpoint-sebelum-fase2-p1`.**
-4. Lanjut **Fase 7 (P6)** — Completions, Responses, Embeddings, Diagnostics (sub-fitur
-   boleh paralel). D4 (SSE) sudah diputuskan di Fase 2: parser manual (ADR-0004);
-   D7 diputuskan di P4: Flow list.
-   **Status 2026-12-31: Fase 3 (P2), Fase 4 (P3), Fase 5 (P4), dan Fase 6 (P5) selesai** —
-   termasuk smoke E2E AVD ke server nyata dan UI test Compose penuh di AVD (PR #6
-   `03a6264`, PR #8 `99448b7`; smoke/UI dibuktikan 2026-12-31 pada branch
-   `test/avd-e2e-smoke`), dan Fase 6 di branch `feat/fase6-p5-structured-output-tools`
-   (gerbang lokal hijau; instrumented AVD 38 test hijau, 1 skipped).
+4. Lanjut **Fase 8 (P7)** — Hardening, retensi & penerimaan v1 (fase terakhir).
+   D4 (SSE) sudah diputuskan di Fase 2: parser manual (ADR-0004); D7 diputuskan di
+   P4: Flow list.
+   **Status 2027-01-01: Fase 3–7 selesai** — termasuk smoke E2E AVD ke server nyata
+   (PR #6 `03a6264`, PR #8 `99448b7`), Fase 6/P5 (PR #11) dan Fase 7/P6 di branch
+   `feat/fase7-p6-playgrounds` bertumpuk di atas #11 (gerbang lokal hijau; instrumented
+   AVD 59 test hijau, 1 skipped).
 
 *Dokumen ini adalah rencana kerja bertahap sekaligus catatan bukti tiap fase; setiap
 gerbang yang hijau dicatat di seksi fasenya dengan commit buktinya.*
