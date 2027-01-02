@@ -761,10 +761,10 @@ rencana: `docs/superpowers/plans/2027-01-01-fase7-p6-playgrounds.md`.*
 - [x] Fixture kontrak + parser SSE (termasuk 413/408 & split UTF-8) hijau; error mapper aman.
 - [x] Nol secret di Room/DataStore/log/query/backup; nol auto-retry POST generasi;
       nol cleartext release; nol temuan keamanan kategori tinggi terbuka.
-- [x] Coordinator tahan rotasi/navigasi/process-death; throttle terbukti pada stream
-      sintetis 10.000 chunk; migrasi Room teruji; usage null tidak tampil sebagai 0.
-      *(Throttle dibuktikan fungsional — akumulasi 10.000 chunk benar & selesai cepat;
-      hitungan write Room persis tidak diuji, dicatat di audit.)*
+- [x] Coordinator tahan rotasi/navigasi/process-death; stream sintetis 10.000 chunk
+      terakumulasi benar (throttle persist 200 ms berlaku di kode; hitungan write
+      Room persis **belum** diuji — follow-up v1.1, lihat audit §4); migrasi Room
+      teruji; usage null tidak tampil sebagai 0.
 - [x] CI hijau penuh + instrumented test lulus di apksim Linux (per D12; AVD hanya fallback bila simulator tidak mendukung kasus ujinya); Koin `verify()` hijau;
       bukti uji server nyata lengkap (chat + embed).
       *(Lokal: instrumented AVD 67 test hijau termasuk `KoinGraphInstrumentedTest`

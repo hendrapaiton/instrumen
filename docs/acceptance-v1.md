@@ -41,7 +41,7 @@ Smoke server nyata dijalankan 2027-01-01: server profil chat fixture
   **terpenuhi**; throttle stream dibuktikan fungsional 10.000 chunk
   (hitungan write persis tidak diuji — lihat audit §4).
 - CI hijau penuh + instrumented apksim (D12); Koin ter-resolve; bukti server
-  nyata chat lengkap — **terpenuhi lokal** (59→62 instrumented hijau di AVD
+  nyata chat lengkap — **terpenuhi lokal** (67 instrumented hijau di AVD
   API 33 termasuk smoke server nyata sesi ini); **bukti embed** server nyata
   belum dijalankan pada sesi ini (skenario 8 MockWebServer) — dinyatakan
   terbuka secara jujur di tabel.
