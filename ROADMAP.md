@@ -765,8 +765,8 @@ rencana: `docs/superpowers/plans/2027-01-01-fase7-p6-playgrounds.md`.*
       terakumulasi benar (throttle persist 200 ms berlaku di kode; hitungan write
       Room persis **belum** diuji — follow-up v1.1, lihat audit §4); migrasi Room
       teruji; usage null tidak tampil sebagai 0.
-- [x] CI hijau penuh + instrumented test lulus di apksim Linux (per D12; AVD hanya fallback bila simulator tidak mendukung kasus ujinya); Koin `verify()` hijau;
-      bukti uji server nyata lengkap (chat + embed).
+- [x] CI hijau penuh + instrumented test lulus di apksim Linux (per D12; AVD hanya fallback bila simulator tidak mendukung kasus ujinya); graph Koin ter-resolve — **bukan** `verify()` graph penuh (koreksi finalisasi 2027-01-02 di bawah);
+      bukti uji server nyata **chat** lengkap; embed masih terbuka (bukan "lengkap chat + embed").
       *(Lokal: instrumented AVD 67 test hijau termasuk `KoinGraphInstrumentedTest`
       dan smoke server nyata chat sesi ini; bukti embed server nyata **belum**
       dijalankan — dinyatakan terbuka di `docs/acceptance-v1.md`, bukan diklaim hijau.)*
@@ -778,6 +778,63 @@ di AVD API 33: **67 test hijau** (1 skipped = smoke yang butuh file config;
 smoke itu sendiri dijalankan terpisah melawan server nyata dan lulus).
 Desain: `docs/superpowers/specs/2027-01-01-fase8-p7-hardening-design.md`;
 rencana: `docs/superpowers/plans/2027-01-01-fase8-p7-hardening.md`.*
+
+#### Finalisasi & audit ulang pra-merge — 2027-01-02
+
+Audit kode independen + verifikasi ulang sebelum merge PR #11/#12/#13 menemukan
+dan menutup beberapa celah yang lolos dari run hijau sebelumnya:
+
+1. **Gate ktlint ternyata kosong untuk sumber Android.** ktlint-gradle 11.6.1
+   tidak mendeteksi `src/main/kotlin` pada modul AGP ≥7 (bug upstream,
+   diperbaiki PR #733 setelah rilis ini): seluruh tugas
+   `ktlint*SourceSetCheck` modul Android berstatus `NO-SOURCE`/`SKIPPED`;
+   hanya script `.kts` dan modul JVM yang benar-benar diperiksa. Workaround
+   terpusat ditambahkan di `build.gradle.kts` (mendaftarkan ulang direktori
+   Kotlin ke source set AGP). Setelah aktif, ktlint menemukan **294 pelanggaran
+   di 31 file** (mayoritas `argument-list-wrapping`, `indent`,
+   `no-unused-imports`, `wrapping`, `annotation`, `import-ordering`) yang
+   dibereskan `ktlintFormat`; `ktlintCheck` lalu hijau dan tugas source-set
+   Android benar-benar tereksekusi.
+2. **Tes unit JVM tidak masuk gate.** `verify.ps1`/`verify.sh` hanya memanggil
+   `testDebugUnitTest`, sehingga 34 tes di `:core:common`, `:core:domain`,
+   `:core:model` (termasuk `RetentionPolicyTest` dan `CoreCommonModuleTest`)
+   tidak pernah dieksekusi CI. Kedua script kini menjalankan ketiga tugas
+   `:core:*:test` tersebut.
+3. **Guard `verify.sh` basi setelah pemecahan modul:** `find core features`
+   diperbaiki menjadi `find core feature` sehingga larangan instrumented test
+   di luar `app` tetap berlaku untuk keempat modul `feature/*`.
+4. **Hardening hapus file yatim retensi:** `CredentialSecretStore` menambah
+   `deleteEntryFile(nama)` — penghapusan nama file hasil listing secara langsung
+   (tanpa sanitasi ulang yang bisa meleset ke file lain untuk nama asing),
+   canonical-path containment check anti-traversal, dan nilai balik keberhasilan
+   sehingga `RetentionReport.orphanFilesDeleted` tidak over-count.
+5. **Satu fungsi melewati ambang detekt setelah wrapping ktlint:**
+   `PlaygroundViewModel.runResponses` (63 baris > batas 60) diekstrak
+   `resetResponsesState()` tanpa perubahan perilaku.
+6. **Koreksi redaksi:** klaim "Koin `verify()` hijau" diluruskan —
+   `CoreCommonModuleTest` memang memakai `checkModules` untuk modul common,
+   tetapi `KoinGraphInstrumentedTest` hanya me-resolve 13 binding + 5 ViewModel
+   (belum `verify()` graph penuh). Kontradiksi "bukti server nyata lengkap
+   (chat + embed)" juga diperbaiki menjadi chat terbukti, embed masih terbuka
+   (sesuai `docs/acceptance-v1.md`).
+
+**Bukti verifikasi final pada tree ini (2027-01-02 17:10 WIB):**
+`scripts\verify.ps1` exit 0 (`VERIFY OK`, 7m40s untuk tahap instrumented);
+**138 tes unit JVM+Android hijau (0 gagal)**; **67 tes instrumented AVD API 33
+hijau (0 failure/error, 1 skipped = smoke server nyata yang butuh file config)**
+— XML `app/build/outputs/androidTest-results/connected` 17:10:09;
+lint `0 error / 23 warning`; `ktlintCheck` dan `detekt` seluruh modul hijau.
+Catatan: angka CI GitHub untuk commit finalisasi ini **belum** tersedia sampai
+commit di-push; gate Linux (`verify.sh`) kini juga menjalankan ktlint sumber
+Android dan tes JVM.
+
+**Follow-up tercatat sebagai issue:**
+[#14](https://github.com/hendrapaiton/instrumen/issues/14) isolasi DataStore &
+direktori kredensial instrumented test terhadap data produksi/shard apksim;
+[#15](https://github.com/hendrapaiton/instrumen/issues/15) race sempit sweep
+file yatim vs penyimpanan kredensial baru (grace period / status PENDING).
+Perubahan `.vscode/settings.json` adalah preferensi lokal dan **tidak**
+di-commit.
 
 ---
 
